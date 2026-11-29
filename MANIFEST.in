@@ -1,0 +1,7 @@
+include LICENSE
+include CHANGELOG.md
+include CONTRIBUTING.md
+include SECURITY.md
+
+# The test pictures (23 MB) are downloaded by `imagent setup` and kept in the repository for the tests; they stay out of the source archive.
+prune tests/data

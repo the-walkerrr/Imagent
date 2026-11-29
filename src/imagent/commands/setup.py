@@ -1259,12 +1259,12 @@ def manage_models(settings: dict, host: str) -> None:
 
 
 def check_test_pictures() -> None:
-    """Unpack the test pictures into Imagent's data folder and run the steps of indexing that need no model over them.
+    """Download the test pictures once (about 23 MB), unpack them into Imagent's data folder and run the steps of indexing that need no model over them.
 
     Nothing is asked. A problem here is reported but does not stop setup: it is a check, and Imagent works without it."""
     from imagent.image_processing import sample_pictures
     folder = app_config.IMAGENT_HOME / "test_pictures"
-    say("Preparing the test pictures and checking that this computer can read them…")
+    say("Preparing the test pictures (downloaded once, about 23 MB) and checking that this computer can read them…")
     findings: list[str] = []
     try:
         sample_pictures.unpack(folder)

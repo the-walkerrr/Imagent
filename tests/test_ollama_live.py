@@ -23,7 +23,7 @@ from imagent.image_processing import sample_pictures
 from imagent.text_processing.formatters import build_search_text
 from imagent.vlm.analyzer import analyse_image, embed_search_text, understand_query
 from imagent.vlm.client import load_model, other_models_running, server_version, unload_model
-from tests.support import IsolatedHome
+from tests.support import SAMPLE_ZIP, IsolatedHome
 
 ENABLED = os.environ.get("IMAGENT_LIVE_OLLAMA") == "1"
 MODEL_VARIABLES = ("IMAGENT_LIVE_VLM", "IMAGENT_LIVE_EMBEDDING", "IMAGENT_LIVE_TEXT")
@@ -87,7 +87,7 @@ class PinnedOllamaTests(IsolatedHome):
         config.apply_device_settings(settings["device"])
 
         folder = self.work / "pictures"
-        sample_pictures.unpack(folder)
+        sample_pictures.unpack(folder, SAMPLE_ZIP)
         picture = sorted(path for path in folder.iterdir() if path.suffix.lower() in (".jpg", ".jpeg", ".png"))[0]
 
         with setup.ollama_client(host) as client:

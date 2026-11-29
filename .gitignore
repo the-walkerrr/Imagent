@@ -22,5 +22,21 @@ sample_images/
 
 # Packaging
 *.egg-info
+*.egg
 build/
 dist/
+
+# Test and tool caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Editors
+.idea/
+.vscode/
+
+# Secrets
+.env
+.pypirc
