@@ -228,18 +228,19 @@ class ComparablePathTests(unittest.TestCase):
     NFD = unicodedata.normalize("NFD", "/Photos/caf\u00e9")
 
     def test_macos_does_not_tell_case_or_the_way_an_accent_is_written(self):
-        with mock.patch.object(files.platform, "system", return_value="Darwin"):
+        with mock.patch.object(files.platform, "system", return_value="Darwin"), mock.patch.object(files.os, "sep", "/"):
             self.assertNotEqual(self.NFC, self.NFD)
             self.assertEqual(files.comparable_path(self.NFC), files.comparable_path(self.NFD))
             self.assertEqual(files.comparable_path("/Users/Me/Pics/"), files.comparable_path("/users/me/pics"))
 
     def test_windows_does_not_tell_case_but_does_tell_an_accent_written_two_ways(self):
-        with mock.patch.object(files.platform, "system", return_value="Windows"), mock.patch.object(files.os.path, "normcase", side_effect=lambda p: p.replace("/", "\\").lower()):
+        with mock.patch.object(files.platform, "system", return_value="Windows"), mock.patch.object(files.os, "sep", "\\"), \
+                mock.patch.object(files.os.path, "normcase", side_effect=lambda p: p.replace("/", "\\").lower()):
             self.assertEqual(files.comparable_path("C:\\Users\\Me"), files.comparable_path("c:\\users\\me"))
             self.assertNotEqual(files.comparable_path(self.NFC), files.comparable_path(self.NFD))
 
     def test_linux_tells_everything_apart(self):
-        with mock.patch.object(files.platform, "system", return_value="Linux"):
+        with mock.patch.object(files.platform, "system", return_value="Linux"), mock.patch.object(files.os, "sep", "/"):
             self.assertNotEqual(files.comparable_path("/Photos"), files.comparable_path("/photos"))
             self.assertNotEqual(files.comparable_path(self.NFC), files.comparable_path(self.NFD))
             self.assertEqual(files.comparable_path("/photos/"), "/photos")

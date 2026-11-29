@@ -97,6 +97,11 @@ class StorageProblemTests(unittest.TestCase):
 class RootOverlapTests(unittest.TestCase):
     """Whether two folders are the same one, as the file system of each operating system sees it."""
 
+    @staticmethod
+    def at(*names):
+        """A folder path written with this computer's own separator, so that Path() leaves it as it is on Windows too."""
+        return os.sep + os.sep.join(names)
+
     def overlap(self, system, root, known):
         from pathlib import Path
         from imagent.os_specific import files
@@ -105,19 +110,19 @@ class RootOverlapTests(unittest.TestCase):
 
     def test_a_folder_inside_a_known_one_overlaps_whatever_the_system(self):
         for system in ("Darwin", "Windows", "Linux"):
-            self.assertEqual(self.overlap(system, "/pics/2020", ["/pics"]), "/pics", system)
+            self.assertEqual(self.overlap(system, self.at("pics", "2020"), [self.at("pics")]), self.at("pics"), system)
 
     def test_the_same_folder_is_a_rescan_not_an_overlap(self):
-        self.assertIsNone(self.overlap("Linux", "/pics", ["/pics"]))
+        self.assertIsNone(self.overlap("Linux", self.at("pics"), [self.at("pics")]))
 
     def test_a_folder_that_differs_only_by_case_overlaps_on_macos_and_not_on_linux(self):
-        self.assertEqual(self.overlap("Darwin", "/Pics/2020", ["/pics"]), "/pics")
-        self.assertIsNone(self.overlap("Linux", "/Pics/2020", ["/pics"]))
+        self.assertEqual(self.overlap("Darwin", self.at("Pics", "2020"), [self.at("pics")]), self.at("pics"))
+        self.assertIsNone(self.overlap("Linux", self.at("Pics", "2020"), [self.at("pics")]))
 
     def test_a_folder_whose_accent_is_written_the_other_way_overlaps_on_macos_and_not_on_linux(self):
         import unicodedata
-        typed = unicodedata.normalize("NFD", "/caf\u00e9/2020")
-        stored = unicodedata.normalize("NFC", "/caf\u00e9")
+        typed = unicodedata.normalize("NFD", self.at("caf\u00e9", "2020"))
+        stored = unicodedata.normalize("NFC", self.at("caf\u00e9"))
         self.assertEqual(self.overlap("Darwin", typed, [stored]), stored)
         self.assertIsNone(self.overlap("Linux", typed, [stored]))  # on Linux they are two folders
 

@@ -51,10 +51,10 @@ def _parse_mountinfo(text: str) -> list[tuple[str, str, str]]:
 def _owner(path: str, mounts: list[tuple[str, str, str]]) -> tuple[str, str, str] | None:
     """The mount that holds ``path``: the one whose mount point is the longest start of it."""
     best = None
-    for mount in mounts:
-        point = mount[0].rstrip(os.sep) or os.sep
-        if path == point or path.startswith(point.rstrip(os.sep) + os.sep):
-            if best is None or len(point) > len(best[0].rstrip(os.sep) or os.sep):
+    for mount in mounts:  # mount points come from macOS and Linux, which always write them with "/"; Windows never gets here
+        point = mount[0].rstrip("/") or "/"
+        if path == point or path.startswith(point.rstrip("/") + "/"):
+            if best is None or len(point) > len(best[0].rstrip("/") or "/"):
                 best = mount
     return best
 
