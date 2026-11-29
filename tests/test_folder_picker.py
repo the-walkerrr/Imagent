@@ -129,7 +129,7 @@ class ListFoldersTests(unittest.TestCase):
         real_scandir = os.scandir
 
         def scandir(path):
-            if path.endswith("a"):
+            if os.path.basename(path) == "a":  # the folder a, not a temporary home whose random name happens to end in a
                 raise PermissionError(path)
             return real_scandir(path)
 

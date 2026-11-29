@@ -9,7 +9,7 @@
 
 ## Requirements
 
-Python 3.9 to 3.14. You do not need to install [Ollama](https://ollama.com) yourself: setup installs its own copy for Imagent when the computer has none (see below).
+Python 3.10 to 3.14. You do not need to install [Ollama](https://ollama.com) yourself: setup installs its own copy for Imagent when the computer has none (see below).
 
 ## Install
 
