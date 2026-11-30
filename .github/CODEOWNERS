@@ -1,0 +1,13 @@
+# Default owner for everything in the repo.
+*                       @the-walkerrr
+
+# CI, release workflows and repo automation.
+/.github/               @the-walkerrr
+
+# Tests: a PR must not weaken them without owner review.
+/tests/                 @the-walkerrr
+
+# Packaging and release metadata.
+/pyproject.toml         @the-walkerrr
+/MANIFEST.in            @the-walkerrr
+/.githooks/             @the-walkerrr
