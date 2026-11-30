@@ -1,6 +1,7 @@
-"""The test pictures: the zip that ships, the ones made on this computer, and the check that reads them all."""
+"""The test pictures: the zip setup downloads, the ones made on this computer, and the check that reads them all."""
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -15,6 +16,7 @@ from PIL import Image
 from imagent import config
 from imagent.image_processing import sample_pictures
 from imagent.commands import setup
+from tests.support import SAMPLE_ZIP
 
 SMALL = 1_500_000  # bytes for the largest picture made, so these tests are quick
 
@@ -26,9 +28,10 @@ class Folder(unittest.TestCase):
         self.folder = Path(tmp.name) / "pictures"
 
 
-class ShippedZipTests(Folder):
+@unittest.skipUnless(SAMPLE_ZIP.is_file(), "tests/data/images.zip is not in the source archive")
+class TestPicturesZipTests(Folder):
     def test_every_picture_in_the_manifest_is_in_the_zip_with_its_source_and_licence(self):
-        with zipfile.ZipFile(sample_pictures.ZIP_PATH) as archive:
+        with zipfile.ZipFile(SAMPLE_ZIP) as archive:
             manifest = json.loads(archive.read("manifest.json"))
             names = set(archive.namelist())
             for entry in manifest:
@@ -39,7 +42,7 @@ class ShippedZipTests(Folder):
         self.assertEqual(names - {"manifest.json"}, {entry["file"] for entry in manifest})
 
     def test_the_pictures_cover_the_formats_and_the_sizes_people_have(self):
-        with zipfile.ZipFile(sample_pictures.ZIP_PATH) as archive:
+        with zipfile.ZipFile(SAMPLE_ZIP) as archive:
             manifest = json.loads(archive.read("manifest.json"))
         suffixes = {Path(entry["file"]).suffix for entry in manifest}
         self.assertTrue({".jpg", ".png", ".webp", ".heic", ".bmp", ".tiff", ".gif"} <= suffixes)
@@ -48,16 +51,16 @@ class ShippedZipTests(Folder):
         self.assertGreater(max(longest), 5000)
 
     def test_unpacking_gives_every_picture_back_and_every_one_can_be_read(self):
-        count = sample_pictures.unpack(self.folder)
+        count = sample_pictures.unpack(self.folder, SAMPLE_ZIP)
         self.assertGreaterEqual(count, 25)
         outcomes = sample_pictures.check_pictures(self.folder)
         self.assertEqual(set(outcomes) - {"read"}, set(), outcomes)
 
     def test_unpacking_twice_leaves_the_files_alone(self):
-        sample_pictures.unpack(self.folder)
+        sample_pictures.unpack(self.folder, SAMPLE_ZIP)
         mine = self.folder / "cat.jpg"
         stamp = mine.stat().st_mtime_ns
-        sample_pictures.unpack(self.folder)
+        sample_pictures.unpack(self.folder, SAMPLE_ZIP)
         self.assertEqual(mine.stat().st_mtime_ns, stamp)
 
     def test_a_zip_cannot_put_a_file_outside_its_folder(self):
@@ -66,10 +69,61 @@ class ShippedZipTests(Folder):
             archive.writestr("../escaped.txt", "x")
             archive.writestr("sub/inside.txt", "x")
             archive.writestr("fine.jpg", "x")
-        with mock.patch.object(sample_pictures, "ZIP_PATH", evil):
-            self.assertEqual(sample_pictures.unpack(self.folder), 1)
+        self.assertEqual(sample_pictures.unpack(self.folder, evil), 1)
         self.assertEqual(sorted(p.name for p in self.folder.iterdir()), ["fine.jpg"])
         self.assertFalse((self.folder.parent / "escaped.txt").exists())
+
+
+@unittest.skipUnless(SAMPLE_ZIP.is_file(), "tests/data/images.zip is not in the source archive")
+class DownloadTests(Folder):
+    """The zip is not in the installed package: it is downloaded, and only the file whose checksum is pinned is accepted."""
+
+    def pinned(self, source: Path):
+        """Make config point at ``source`` and at its checksum, as if it were the release."""
+        digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        for name, value in (("TEST_PICTURES_URL", source.as_uri()), ("TEST_PICTURES_SHA256", digest)):
+            patcher = mock.patch.object(config, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_the_zip_in_tests_is_the_one_whose_checksum_config_pins(self):
+        self.assertEqual(hashlib.sha256(SAMPLE_ZIP.read_bytes()).hexdigest(), config.TEST_PICTURES_SHA256)
+
+    def test_the_download_is_unpacked_and_leaves_nothing_else_behind(self):
+        self.pinned(SAMPLE_ZIP)
+        self.assertGreaterEqual(sample_pictures.unpack(self.folder), 25)
+        self.assertIn("cat.jpg", {p.name for p in self.folder.iterdir()})
+        self.assertEqual([p.name for p in self.folder.parent.iterdir()], ["pictures"])  # the downloaded zip is gone
+
+    def test_a_folder_that_already_holds_every_picture_downloads_nothing(self):
+        sample_pictures.unpack(self.folder, SAMPLE_ZIP)
+        with mock.patch.object(sample_pictures, "download", side_effect=AssertionError("went online")):
+            self.assertGreaterEqual(sample_pictures.unpack(self.folder), 25)
+
+    def test_a_folder_missing_a_picture_downloads_again(self):
+        self.pinned(SAMPLE_ZIP)
+        sample_pictures.unpack(self.folder, SAMPLE_ZIP)
+        (self.folder / "cat.jpg").unlink()
+        sample_pictures.unpack(self.folder)
+        self.assertTrue((self.folder / "cat.jpg").is_file())
+
+    def test_a_file_with_another_checksum_is_refused_and_not_kept(self):
+        other = self.folder.parent / "other.zip"
+        other.parent.mkdir(parents=True, exist_ok=True)
+        other.write_bytes(b"not the pictures")
+        for name, value in (("TEST_PICTURES_URL", other.as_uri()), ("TEST_PICTURES_SHA256", config.TEST_PICTURES_SHA256)):
+            patcher = mock.patch.object(config, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            sample_pictures.unpack(self.folder)
+        self.assertEqual(list(self.folder.iterdir()), [])
+        self.assertEqual(sorted(p.name for p in self.folder.parent.iterdir()), ["other.zip", "pictures"])
+
+    def test_no_connection_is_an_error_setup_can_report(self):
+        with mock.patch.object(sample_pictures.urllib.request, "urlopen", side_effect=OSError("no network")):
+            with self.assertRaisesRegex(OSError, "no network"):
+                sample_pictures.unpack(self.folder)
 
 
 class MadePicturesTests(Folder):

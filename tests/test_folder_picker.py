@@ -129,7 +129,7 @@ class ListFoldersTests(unittest.TestCase):
         real_scandir = os.scandir
 
         def scandir(path):
-            if path.endswith("a"):
+            if os.path.basename(path) == "a":  # the folder a, not a temporary home whose random name happens to end in a
                 raise PermissionError(path)
             return real_scandir(path)
 
@@ -184,6 +184,7 @@ class PathMatchesTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.home = os.path.realpath(tmp.name)
+        self.base = self.home.replace(os.sep, "/")  # `shown` is compared with forward slashes, so the expected paths are written with them
         make(self.home, "Desktop", "Desktop/Old", "Desk2", "Documents", ".hidden", "node_modules")
         Path(self.home, "desk.txt").write_text("a file, not a folder")
 
@@ -191,20 +192,20 @@ class PathMatchesTests(unittest.TestCase):
         return [c.shown.replace(os.sep, "/") for c in path_matches(text, list(added))]
 
     def test_the_folders_that_start_with_what_follows_the_last_separator_are_suggested(self):
-        self.assertEqual(self.shown(self.home + "/Des"), [self.home + "/Desk2", self.home + "/Desktop"])
+        self.assertEqual(self.shown(self.home + "/Des"), [self.base + "/Desk2", self.base + "/Desktop"])
 
     def test_upper_and_lower_case_are_the_same_and_the_exact_name_comes_first(self):
-        self.assertEqual(self.shown(self.home + "/desktop"), [self.home + "/Desktop"])
-        self.assertEqual(self.shown(self.home + "/desk2")[0], self.home + "/Desk2")
+        self.assertEqual(self.shown(self.home + "/desktop"), [self.base + "/Desktop"])
+        self.assertEqual(self.shown(self.home + "/desk2")[0], self.base + "/Desk2")
 
     def test_nothing_after_the_last_separator_suggests_every_folder_inside(self):
-        self.assertEqual(self.shown(self.home + "/Desktop/"), [self.home + "/Desktop/Old"])
-        self.assertEqual(self.shown(self.home + "/"), [self.home + "/" + name for name in ("Desk2", "Desktop", "Documents")])
+        self.assertEqual(self.shown(self.home + "/Desktop/"), [self.base + "/Desktop/Old"])
+        self.assertEqual(self.shown(self.home + "/"), [self.base + "/" + name for name in ("Desk2", "Desktop", "Documents")])
 
     def test_a_path_typed_with_a_tilde_is_shown_as_typed_but_gives_the_whole_path(self):
-        with mock.patch.dict(os.environ, {"HOME": self.home}):
+        with mock.patch.dict(os.environ, {"HOME": self.home, "USERPROFILE": self.home}):  # ~ is USERPROFILE on Windows
             found = path_matches("~/Doc", [])
-        self.assertEqual([(c.shown, c.path) for c in found], [("~/Documents", os.path.join(self.home, "Documents"))])
+        self.assertEqual([(c.shown, os.path.normpath(c.path)) for c in found], [("~/Documents", os.path.join(self.home, "Documents"))])
 
     def test_folders_the_scan_skips_are_not_suggested(self):
         self.assertEqual(self.shown(self.home + "/."), [])
@@ -212,7 +213,7 @@ class PathMatchesTests(unittest.TestCase):
 
     def test_folders_added_before_and_overlapping_ones_are_not_suggested(self):
         added = [os.path.join(self.home, "Desktop")]
-        self.assertEqual(self.shown(self.home + "/Des", added), [self.home + "/Desk2"])
+        self.assertEqual(self.shown(self.home + "/Des", added), [self.base + "/Desk2"])
         self.assertEqual(self.shown(self.home + "/Desktop/", added), [])
 
     def test_a_folder_that_is_not_there_or_no_folder_yet_gives_nothing(self):
@@ -250,7 +251,7 @@ class PickerTests(unittest.TestCase):
             listed.set()
 
         with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()), \
-                mock.patch.dict(os.environ, {"HOME": self.home}), \
+                mock.patch.dict(os.environ, {"HOME": self.home, "USERPROFILE": self.home}), \
                 mock.patch.object(folder_picker, "list_folders", return_value=self.folders), \
                 mock.patch.object(folder_picker._Picker, "_load", load), mock.patch("prompt_toolkit.shortcuts.print_formatted_text"), \
                 contextlib.redirect_stdout(io.StringIO()):
@@ -268,12 +269,12 @@ class PickerTests(unittest.TestCase):
 
     def test_a_typed_path_is_completed_from_the_disk(self):
         make(self.home, "Desktop")
-        self.assertEqual(self.run_picker("~/desk\r"), os.path.join(self.home, "Desktop"))
+        self.assertEqual(os.path.normpath(self.run_picker("~/desk\r")), os.path.join(self.home, "Desktop"))
 
     def test_after_a_separator_enter_adds_the_folder_typed_and_an_arrow_key_picks_one_inside(self):
         make(self.home, "Desktop/Old")
         self.assertEqual(self.run_picker("~/Desktop/\r"), "~/Desktop/")
-        self.assertEqual(self.run_picker("~/Desktop/\x1b[B\r"), os.path.join(self.home, "Desktop", "Old"))
+        self.assertEqual(os.path.normpath(self.run_picker("~/Desktop/\x1b[B\r")), os.path.join(self.home, "Desktop", "Old"))
 
     def test_two_characters_suggest_nothing_so_enter_uses_them_as_a_path(self):
         self.assertEqual(self.run_picker("tr\r"), "tr")

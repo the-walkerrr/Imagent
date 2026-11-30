@@ -9,21 +9,25 @@
 
 ## Requirements
 
-Python 3.9 to 3.14 and [Git](https://git-scm.com). You do not need to install [Ollama](https://ollama.com) yourself: setup installs its own copy for Imagent when the computer has none (see below).
+Python 3.11 or newer (tested on 3.11 to 3.14). You do not need to install [Ollama](https://ollama.com) yourself: setup installs its own copy for Imagent when the computer has none (see below).
 
 ## Install
 
 ```bash
-git clone https://github.com/the-walkerrr/Imagent.git && cd Imagent
-python3 -m venv .venv
-source .venv/bin/activate                  # Windows: .venv\Scripts\activate
-python -m pip install --upgrade pip        # editable installs need a recent pip
-python -m pip install -e .
+pip install imagent
 ```
 
-This adds the `imagent` command inside the virtual environment, and your edits to the code take effect straight away. Activate the environment (`source .venv/bin/activate`) in each new terminal before using `imagent`. If your default Python is newer than the supported range, create the environment with an older supported Python instead, for example `python3.12 -m venv .venv`.
+This adds the `imagent` command to your computer. If `pip` is not found, use `python3 -m pip install imagent` (Windows: `py -m pip install imagent`).
 
-Then set it up (once). It checks Ollama (and installs it if needed), downloads the three models, locks them, measures your computer and asks how many deleted pictures to remember (see below):
+If pip stops with `externally-managed-environment` (common with Homebrew Python on macOS and with recent Linux distributions, which do not allow installs into the system Python), install it with [pipx](https://pipx.pypa.io) instead, which gives `imagent` its own hidden environment and still makes the command available everywhere:
+
+```bash
+pipx install imagent
+```
+
+To work on Imagent itself, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Then set it up (once). It checks Ollama (and installs it if needed), downloads the three models, locks them, downloads a small set of test pictures (23 MB, once) to check that your computer can read them, measures your computer and asks how many deleted pictures to remember (see below):
 
 ```bash
 imagent setup
@@ -115,18 +119,10 @@ Your pictures, an Ollama you installed yourself and any model you had before Ima
 | `The ... model ... is not the same version` | The models are locked. Put the original version back (`imagent setup` restores it when it can), or uninstall and set up again, which clears the index. |
 | `...is on a network drive` / `...external or removable drive` | Copy the pictures to your computer's own disk. |
 
-## Development
+## Contributing
 
-```bash
-python -m unittest                    # run the tests (with the environment from Install active)
-git config core.hooksPath .githooks   # run the tests before every commit
-```
+Bug reports and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md) for how to set up, run the tests and send a change. Changes by version are in [CHANGELOG.md](CHANGELOG.md). To report a security problem, see [SECURITY.md](SECURITY.md).
 
-```
-src/imagent/
-  cli.py  __main__.py   the `imagent` command
-  commands/             one module per command (add is in scan.py), plus the menu and the after-add menu
-  config.py             every setting
-  db/  vlm/  pipeline/  image_processing/  text_processing/  os_specific/  prompts/
-tests/
-```
+## License
+
+Imagent is released under the [MIT License](LICENSE). The test pictures that setup downloads are public-domain or CC0 photographs from Wikimedia Commons; their sources and authors are in the `manifest.json` inside the download.

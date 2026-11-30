@@ -15,6 +15,9 @@ from imagent.image_processing.hashing import compute_hash, compute_pixel_hash
 from imagent.image_processing.metadata import extract_file_metadata, iso_utc
 
 
+# The zip of test pictures that setup downloads (config.TEST_PICTURES_URL): tests unpack this copy and never go online.
+SAMPLE_ZIP = Path(__file__).resolve().parent / "data" / "images.zip"
+
 # What setup measured about a computer (db/operations.set_device_settings).
 DEVICE = {"num_ctx": 8192, "use_mmap": False, "image_long_edge": 1024, "timeout_seconds": 300, "one_model_at_a_time": False, "measurements": {}}
 

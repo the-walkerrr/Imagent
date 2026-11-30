@@ -348,7 +348,7 @@ class RunTests(IsolatedHome):
         with mock.patch.object(scan, "index_image", side_effect=index_image):
             scan._index_backlog()
         row = self.conn.execute("SELECT * FROM backlog").fetchall()
-        self.assertEqual([r["file_path"].rsplit("/", 1)[-1] for r in row], ["b.png"])
+        self.assertEqual([Path(r["file_path"]).name for r in row], ["b.png"])
         self.assertEqual((row[0]["status"], row[0]["park_kind"], row[0]["attempts"]), ("parked", "cut_off", 0))
         self.assertEqual(len(get_backlog(self.conn, config.BACKLOG_MAX_ATTEMPTS)), 0)  # parked: not queued again by itself
         history = self.conn.execute("SELECT kind, step, raw_reply FROM failure_history").fetchall()

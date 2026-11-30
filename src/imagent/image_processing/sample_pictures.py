@@ -1,8 +1,9 @@
 """
 imagent/image_processing/sample_pictures.py — The pictures setup checks this computer with.
 
-Real photos of many kinds and sizes ship as one zip (image_processing/data/images.zip, with a manifest of where each came from and
-its licence). What no zip should hold is made here instead: pictures far larger than anyone would commit, and files that are
+Real photos of many kinds and sizes come as one zip (with a manifest of where each came from and its licence). It is not part of
+the installed package: ``download`` fetches it from the project's GitHub release and checks it against the SHA-256 pinned in
+config.py. What no zip should hold is made here instead: pictures far larger than anyone would commit, and files that are
 damaged or odd in their way of storing colour. How many are made, and how big, follows the memory and disk this computer has.
 
 ``check_pictures`` then runs the steps of indexing that need no model over all of them and says how each one went.
@@ -10,9 +11,13 @@ damaged or odd in their way of storing colour. How many are made, and how big, f
 
 from __future__ import annotations
 
+import hashlib
 import io
+import json
 import os
 import shutil
+import tempfile
+import urllib.request
 import zipfile
 from pathlib import Path
 from typing import Callable
@@ -25,20 +30,57 @@ from imagent.image_processing.memory import available_memory, check_image_size, 
 from imagent.image_processing.preprocess import preprocess_image
 from imagent.image_processing.problems import BUSY, TOO_LARGE, UNREADABLE, UNSUPPORTED, ImageProblem, explain
 
-ZIP_PATH = Path(__file__).resolve().parent / "data" / "images.zip"
 TARGET_BYTES = 120_000_000  # the size of the largest picture made: the range the pictures cover runs from small up to this
 PROBE_PIXELS = 4_000_000  # a picture this size is made first, to learn how many bytes a pixel of such a picture takes
 
 
-def unpack(folder: Path) -> int:
-    """Extract the zip into ``folder``, leaving files already there as they are. Returns how many pictures it holds."""
+def download(target: Path) -> None:
+    """Download the zip of test pictures into ``target``. Raises ValueError, and leaves no file, when what arrives is not the pinned one."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha256()
+    request = urllib.request.Request(config.TEST_PICTURES_URL, headers={"User-Agent": "imagent"})
+    try:
+        with urllib.request.urlopen(request, timeout=config.TEST_PICTURES_TIMEOUT) as response, open(target, "wb") as out:
+            while chunk := response.read(1 << 20):
+                out.write(chunk)
+                digest.update(chunk)
+        if digest.hexdigest() != config.TEST_PICTURES_SHA256:
+            raise ValueError("the downloaded test pictures are not the file Imagent was made for (its checksum is different)")
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise
+
+
+def _already_unpacked(folder: Path) -> int | None:
+    """How many pictures ``folder`` holds when it already has every one of the manifest's, whole; None when something is missing."""
+    try:
+        manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+        if all((folder / entry["file"]).stat().st_size == entry["bytes"] for entry in manifest):
+            return len(manifest)
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
+def unpack(folder: Path, archive: Path | None = None) -> int:
+    """Extract the zip into ``folder``, leaving files already there as they are. Returns how many pictures it holds.
+
+    Without ``archive`` the zip is downloaded first, unless ``folder`` already holds every picture."""
     folder.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(ZIP_PATH) as archive:
-        names = [name for name in archive.namelist() if name == os.path.basename(name)]  # a flat folder: nothing can land elsewhere
+    if archive is None:
+        count = _already_unpacked(folder)
+        if count is not None:
+            return count
+        with tempfile.TemporaryDirectory(dir=folder.parent) as scratch:
+            fetched = Path(scratch) / "images.zip"
+            download(fetched)
+            return unpack(folder, fetched)
+    with zipfile.ZipFile(archive) as zipped:
+        names = [name for name in zipped.namelist() if name == os.path.basename(name)]  # a flat folder: nothing can land elsewhere
         for name in names:
             target = folder / name
-            if not target.exists() or target.stat().st_size != archive.getinfo(name).file_size:
-                with archive.open(name) as source, open(target, "wb") as handle:
+            if not target.exists() or target.stat().st_size != zipped.getinfo(name).file_size:
+                with zipped.open(name) as source, open(target, "wb") as handle:
                     shutil.copyfileobj(source, handle)
     return sum(1 for name in names if name != "manifest.json")
 

@@ -127,6 +127,13 @@ OLLAMA_MANIFEST = "sha256sum.txt"
 OLLAMA_RELEASE_URL = "https://github.com/ollama/ollama/releases/download/v{version}/{file}"
 OLLAMA_ARCHIVE_ENDINGS = (".tgz", ".tar.zst", ".zip")
 
+# The test pictures setup checks this computer with (image_processing/sample_pictures.py): 30 CC0 photographs and a manifest of where
+# each came from, as one zip. It is not part of the installed package, so the install stays small; setup downloads it once from
+# the project's GitHub release and refuses any file whose SHA-256 is not the one pinned here. The same zip is kept in tests/data/.
+TEST_PICTURES_URL = "https://github.com/the-walkerrr/Imagent/releases/download/test-pictures-v1/images.zip"
+TEST_PICTURES_SHA256 = "5e746b8294caf043f289c7e3c9a7280121d9bdd05b196142ebdb134d74c22bba"
+TEST_PICTURES_TIMEOUT = 60  # seconds to reach the server, or to wait between two parts of the download
+
 
 def ollama_release_url(file: str) -> str:
     return OLLAMA_RELEASE_URL.format(version=OLLAMA_VERSION, file=file)
