@@ -165,7 +165,7 @@ class OllamaProgramTests(IsolatedHome):
         self.assertEqual((env["HOME"], env["USERPROFILE"]), (home, home))  # its key pair and cache go under ~/.ollama
         self.assertEqual(env["OLLAMA_MODELS"], str(config.OLLAMA_DIR / "models"))  # not the user's own setting
         with mock.patch.object(config, "private_ollama_binary", return_value=None):
-            self.assertEqual(config.ollama_environment("localhost")["HOME"], os.environ.get("HOME"))  # a system Ollama keeps the user's own home
+            self.assertEqual(config.ollama_environment("localhost").get("HOME"), os.environ.get("HOME"))  # a system Ollama keeps the user's own home (Windows has none)
 
     def test_tools_are_listed_from_the_file_each_one_carries(self):
         self.assertEqual(config.installed_tools(), [])
