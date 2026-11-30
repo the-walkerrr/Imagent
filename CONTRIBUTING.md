@@ -13,7 +13,7 @@ python -m pip install -e ".[dev]"
 git config core.hooksPath .githooks        # run the tests before every commit
 ```
 
-The code needs Python 3.11 or newer (CI tests 3.11 to 3.15), so do not use syntax newer than 3.11 outside `from __future__ import annotations` type hints.
+The code needs Python 3.11 or newer (CI tests 3.11 to 3.14), so do not use syntax newer than 3.11 outside `from __future__ import annotations` type hints.
 
 ## Run the tests
 
