@@ -8,9 +8,15 @@ permissions:
   contents: read
 
 jobs:
+  tests:
+    # A release is only built and published if the tagged commit passes the full test suite.
+    if: startsWith(github.event.release.tag_name, 'v')
+    uses: ./.github/workflows/tests.yml
+
   build:
     # Only version releases (v0.1.0) are published; the release that holds the test pictures (test-pictures-v1) is not.
     if: startsWith(github.event.release.tag_name, 'v')
+    needs: tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
