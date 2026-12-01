@@ -239,7 +239,7 @@ class MainTests(IsolatedHome):
             code, out = self.run_main(["yes", "0", CODE])
         self.assertEqual(code, 0)
         self.assertFalse(data.exists())
-        self.assertIn("pipx uninstall imagent", out)
+        self.assertIn("pipx uninstall imagent-cli", out)
 
     def main_with_a_tool(self, answers, installed=True):
         """Run main() with Imagent's data and, when ``installed``, its own Ollama (with a file in it, like the real one has)."""
@@ -313,7 +313,7 @@ class MainTests(IsolatedHome):
             with mock.patch.object(sys, "stdin", stdin), contextlib.redirect_stdout(io.StringIO()) as out:
                 uninstall.main()
         self.assertIn("Nothing to uninstall", out.getvalue())
-        self.assertIn("pipx uninstall imagent", out.getvalue())
+        self.assertIn("pipx uninstall imagent-cli", out.getvalue())
 
 
 if __name__ == "__main__":

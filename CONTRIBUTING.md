@@ -23,7 +23,7 @@ python -m unittest
 
 The tests use a temporary Imagent folder and never touch `~/.imagent`. `tests/test_ollama_live.py` runs the real Ollama and the real models, and is skipped unless you ask for it (see the top of that file).
 
-The set of test pictures that `imagent setup` downloads is kept in `tests/data/images.zip`. The tests use that copy and never go online. If you change it, update `TEST_PICTURES_SHA256` and `TEST_PICTURES_URL` in `src/imagent/config.py` and attach the new zip to a new GitHub release.
+The set of test pictures that `imagent setup` downloads is kept in `tests/data/images.zip`. The tests use that copy and never go online. If you change it, update `TEST_PICTURES_SHA256` and `TEST_PICTURES_URL` in `src/imagent/config.py` and attach the new zip to a GitHub release whose tag starts with `v` (for example `v0.1.0`; `TEST_PICTURES_URL` points at `releases/download/<tag>/images.zip`).
 
 ## Send a change
 

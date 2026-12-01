@@ -8,7 +8,7 @@ Run by ``imagent uninstall``. It removes:
 and, last, each program setup installed for Imagent (its own copy of Ollama, when the computer had none): for each one it describes
 the program and asks whether to remove it too, and the answer is no unless you type y.
 It never touches your image files, any other Ollama model, or an Ollama you had before Imagent. The program itself is removed afterwards
-with ``pipx uninstall imagent`` (a running program cannot remove itself), and the last message says so.
+with ``pipx uninstall imagent-cli`` (a running program cannot remove itself), and the last message says so.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ from imagent.pipeline.locking import AlreadyRunning, single_instance
 DEFAULT_HOST = "http://localhost:11434"
 FINAL_CODE_LENGTH = 10
 CANCELLED = "Uninstall cancelled. Nothing was deleted."
-REMOVE_PROGRAM = "To finish, remove the program itself with: pipx uninstall imagent   (or: pip uninstall imagent, if you used pip)"
+REMOVE_PROGRAM = "To finish, remove the program itself with: pipx uninstall imagent-cli   (or: pip uninstall imagent-cli, if you used pip)"
 
 
 # --- Sizes and numbers --------------------------------------------------------
