@@ -14,15 +14,15 @@ Python 3.11 or newer (tested on 3.11 to 3.14). You do not need to install [Ollam
 ## Install
 
 ```bash
-pip install imagent
+pip install imagent-cli
 ```
 
-This adds the `imagent` command to your computer. If `pip` is not found, use `python3 -m pip install imagent` (Windows: `py -m pip install imagent`).
+This adds the `imagent` command to your computer. If `pip` is not found, use `python3 -m pip install imagent-cli` (Windows: `py -m pip install imagent-cli`).
 
 If pip stops with `externally-managed-environment` (common with Homebrew Python on macOS and with recent Linux distributions, which do not allow installs into the system Python), install it with [pipx](https://pipx.pypa.io) instead, which gives `imagent` its own hidden environment and still makes the command available everywhere:
 
 ```bash
-pipx install imagent
+pipx install imagent-cli
 ```
 
 To work on Imagent itself, see [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -105,7 +105,7 @@ The copy has no GPU drivers, so an NVIDIA GPU is used only if its driver is alre
 
 ```bash
 imagent uninstall      # (or Uninstall in `imagent settings`) deletes the index, the data folder and the models Imagent downloaded (three confirmations), then asks whether to remove Imagent's own Ollama too
-pip uninstall imagent  # removes the program itself
+pip uninstall imagent-cli  # removes the program itself
 ```
 
 Your pictures, an Ollama you installed yourself and any model you had before Imagent are never touched. Imagent's own Ollama is removed only if you answer yes (the default is to keep it); you can delete its folder yourself at any time.

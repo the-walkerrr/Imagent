@@ -14,7 +14,7 @@ jobs:
     uses: ./.github/workflows/tests.yml
 
   build:
-    # Only version releases (v0.1.0) are published; the release that holds the test pictures (test-pictures-v1) is not.
+    # Only version releases (tags starting with v, like v0.1.0) are published.
     if: startsWith(github.event.release.tag_name, 'v')
     needs: tests
     runs-on: ubuntu-latest
