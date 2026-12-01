@@ -1,0 +1,800 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Imagent — how it works</title>
+<meta name="description" content="Internals of Imagent: a private, offline image indexing and search tool. Architecture, every flow, every tool, and how each failure is handled.">
+<meta name="color-scheme" content="dark light">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23000'/%3E%3Crect x='4' y='4' width='24' height='24' rx='4' fill='none' stroke='%23fff' stroke-width='2'/%3E%3Crect x='11' y='11' width='10' height='10' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/style.css">
+<script>try{var t=localStorage.getItem('imagent-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+</head>
+<body>
+<svg class="defs" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg"><defs><marker id="arr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1.5 L9 5 L1 8.5 z"/></marker></defs><symbol id="i-terminal" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></symbol><symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol><symbol id="i-folder-plus" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><line x1="12" y1="10.5" x2="12" y2="15.5"/><line x1="9.5" y1="13" x2="14.5" y2="13"/></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></symbol><symbol id="i-cpu" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol><symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7"/><polyline points="21 4 21 9 16 9"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9L2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></symbol><symbol id="i-layers" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></symbol><symbol id="i-branch" viewBox="0 0 24 24"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></symbol><symbol id="i-hash" viewBox="0 0 24 24"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/></symbol><symbol id="i-file-text" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="14" y2="17"/></symbol><symbol id="i-scan-text" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 8h10M7 12h10M7 16h6"/></symbol><symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></symbol><symbol id="i-sliders" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></symbol><symbol id="i-package" viewBox="0 0 24 24"><path d="M21 8v8a2 2 0 0 1-1 1.7l-7 4a2 2 0 0 1-2 0l-7-4A2 2 0 0 1 3 16V8a2 2 0 0 1 1-1.7l7-4a2 2 0 0 1 2 0l7 4A2 2 0 0 1 21 8z"/><polyline points="3.3 7 12 12 20.7 7"/><line x1="12" y1="22" x2="12" y2="12"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></symbol><symbol id="i-hard-drive" viewBox="0 0 24 24"><line x1="22" y1="12" x2="2" y2="12"/><path d="M5.5 5.1L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/><line x1="6" y1="16" x2="6.01" y2="16"/><line x1="10" y1="16" x2="10.01" y2="16"/></symbol><symbol id="i-zap" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></symbol><symbol id="i-book" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5V22h16v-5"/></symbol><symbol id="i-external" viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></symbol><symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol><symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol><symbol id="i-menu" viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></symbol><symbol id="i-arrow-right" viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></symbol><symbol id="i-server" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><line x1="6" y1="7" x2="6.01" y2="7"/><line x1="6" y1="17" x2="6.01" y2="17"/></symbol><symbol id="i-gauge" viewBox="0 0 24 24"><path d="M12 14l4-4"/><path d="M3.3 19a10 10 0 1 1 17.4 0"/></symbol><symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.7 2.3L22 18l-2.3.7L19 21l-.7-2.3L16 18l2.3-.7z"/></symbol><symbol id="i-flask" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6L4.5 19a2 2 0 0 0 1.7 3h11.6a2 2 0 0 0 1.7-3L14 9V3"/><line x1="7.5" y1="15" x2="16.5" y2="15"/></symbol><symbol id="i-undo" viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.5 15a9 9 0 1 0 2.1-9.4L1 10"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></symbol><symbol id="i-list" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></symbol><symbol id="i-activity" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></symbol><symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/></symbol><symbol id="i-wifi-off" viewBox="0 0 24 24"><line x1="1" y1="1" x2="23" y2="23"/><path d="M16.7 11a11 11 0 0 1 5.4 2.9M5 12.6a11 11 0 0 1 5.2-2.5M10.7 5.1A16 16 0 0 1 22.6 9M1.4 9a16 16 0 0 1 4.7-2.9M8.5 16.4a6 6 0 0 1 7 0M12 20h.01"/></symbol><symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="3" y1="12" x2="21" y2="12"/><path d="M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol><symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol><symbol id="i-tag" viewBox="0 0 24 24"><path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z"/><line x1="7" y1="7" x2="7.01" y2="7"/></symbol><symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3L21 2M16 7l3 3"/></symbol><symbol id="i-monitor" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></symbol><symbol id="i-rocket" viewBox="0 0 24 24"><path d="M5 15c-1.5 1.3-2 5-2 5s3.7-.5 5-2c.7-.8.7-2.1-.1-2.9a2.2 2.2 0 0 0-2.9-.1z"/><path d="M12 15l-3-3a22 22 0 0 1 2-3.9A12.9 12.9 0 0 1 22 2c0 2.7-.8 7.5-6 11a22 22 0 0 1-4 2z"/><path d="M9 12H4s.6-3 2-4c1.6-1.1 5 0 5 0M12 15v5s3-.6 4-2c1.1-1.6 0-5 0-5"/></symbol><symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></symbol><symbol id="i-users" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></symbol><symbol id="i-scale" viewBox="0 0 24 24"><path d="M12 3v18M5 7h14M5 7l-3 8a4 4 0 0 0 6 0zM19 7l-3 8a4 4 0 0 0 6 0z"/></symbol><symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8v8a2 2 0 0 1-1 1.7l-7 4a2 2 0 0 1-2 0l-7-4A2 2 0 0 1 3 16V8"/><path d="M12 3l9 5-9 5-9-5z"/></symbol><symbol id="i-cloud" viewBox="0 0 24 24"><path d="M18 10h-1.3A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></symbol><symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0 5 5L22 8.6A6 6 0 0 1 14 16l-8.5 5.5a2 2 0 0 1-2.8-2.8L8 10.2a6 6 0 0 1 8-7.9z"/></symbol><symbol id="i-binary" viewBox="0 0 24 24"><rect x="14" y="14" width="4" height="6" rx="1"/><rect x="6" y="4" width="4" height="6" rx="1"/><path d="M6 20h4M14 10h4M6 14h2v6M14 4h2v6"/></symbol><symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></symbol></svg>
+
+<header class="top">
+  <button class="btn icon menu-btn" id="menu" aria-label="Open navigation"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg></button>
+  <a class="brand" href="#overview"><span class="mark"><i></i></span>imagent<span class="ver">v0.1.0 · beta</span></a>
+  <span class="sp"></span>
+  <a class="btn" href="https://github.com/the-walkerrr/Imagent" rel="noopener"><svg class="ico" aria-hidden="true"><use href="#i-branch"/></svg><span class="lbl">Source</span></a>
+  <a class="btn" href="https://pypi.org/project/imagent/" rel="noopener"><svg class="ico" aria-hidden="true"><use href="#i-package"/></svg><span class="lbl">PyPI</span></a>
+  <button class="btn icon" id="theme" aria-label="Toggle light and dark theme" title="Toggle theme"><svg class="ico" aria-hidden="true"><use href="#i-sun"/></svg></button>
+</header>
+
+<div class="scrim" id="scrim"></div>
+<nav class="side" id="side" aria-label="Sections">
+  <div class="find"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg><input id="filter" type="search" placeholder="Jump to…" autocomplete="off" aria-label="Filter sections"><kbd>/</kbd></div>
+  <h6>Start</h6>
+  <a href="#overview"><svg class="ico" aria-hidden="true"><use href="#i-book"/></svg>Overview</a>
+  <a href="#quickstart"><svg class="ico" aria-hidden="true"><use href="#i-terminal"/></svg>Quick start &amp; commands</a>
+  <h6>Concepts</h6>
+  <a href="#architecture"><svg class="ico" aria-hidden="true"><use href="#i-layers"/></svg>Architecture</a>
+  <a href="#models"><svg class="ico" aria-hidden="true"><use href="#i-cpu"/></svg>Models &amp; Ollama</a>
+  <h6>Flows</h6>
+  <a href="#setup"><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg>Setup</a>
+  <a href="#scanning"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg>Scanning</a>
+  <a href="#indexing"><svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg>Indexing</a>
+  <a href="#search"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg>Search</a>
+  <h6>Reliability</h6>
+  <a href="#failures"><svg class="ico" aria-hidden="true"><use href="#i-alert"/></svg>Failure handling</a>
+  <a href="#data"><svg class="ico" aria-hidden="true"><use href="#i-database"/></svg>Data &amp; identity</a>
+  <a href="#platform"><svg class="ico" aria-hidden="true"><use href="#i-monitor"/></svg>Platform layer</a>
+  <h6>Reference</h6>
+  <a href="#config"><svg class="ico" aria-hidden="true"><use href="#i-sliders"/></svg>Configuration</a>
+  <a href="#quality"><svg class="ico" aria-hidden="true"><use href="#i-flask"/></svg>Tests, CI &amp; release</a>
+  <a href="#glossary"><svg class="ico" aria-hidden="true"><use href="#i-tag"/></svg>Glossary</a>
+</nav>
+
+<main>
+<div class="wrap">
+
+<!-- ====================================================== OVERVIEW -->
+<section id="overview" class="hero">
+  <pre class="logo" aria-label="IMAGENT">█████  █   █   ███    ████  █████  █   █  █████
+  █    ██ ██  █   █  █      █      ██  █    █
+  █    █ █ █  █████  █  ██  ████   █ █ █    █
+  █    █   █  █   █  █   █  █      █  ██    █
+█████  █   █  █   █   ████  █████  █   █    █</pre>
+  <h1>Find your pictures by describing them. <em>Nothing ever leaves your computer.</em></h1>
+  <p class="lead">Imagent is a command-line tool that indexes folders of pictures with a local vision model and an OCR engine, stores one searchable vector per picture in SQLite, and finds them again from a plain-English description. This site explains every flow, every moving part, and how each thing that can go wrong is handled.</p>
+  <div class="install"><span class="p">$</span><span>pip install imagent</span><button class="copy" data-copy="pip install imagent"><svg class="ico" aria-hidden="true"><use href="#i-copy"/></svg>copy</button></div>
+  <div class="chips">
+    <span class="chip"><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg>private</span>
+    <span class="chip"><svg class="ico" aria-hidden="true"><use href="#i-wifi-off"/></svg>offline after setup</span>
+    <span class="chip"><svg class="ico" aria-hidden="true"><use href="#i-monitor"/></svg>macOS · Linux · Windows</span>
+    <span class="chip"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg>JPG PNG WebP HEIC BMP TIFF GIF AVIF</span>
+  </div>
+
+  <div class="stats" style="margin-top:44px">
+    <div class="stat"><b>3</b><span>local models</span></div>
+    <div class="stat"><b>11</b><span>SQLite tables</span></div>
+    <div class="stat"><b>800+</b><span>unit tests</span></div>
+    <div class="stat"><b>3×4</b><span>OS × Python in CI</span></div>
+  </div>
+</section>
+
+<section id="how" style="padding-top:36px;border-top:0">
+  <div class="eyebrow"><svg class="ico" aria-hidden="true"><use href="#i-zap"/></svg><span>The 60-second version</span></div>
+  <h2>Two lanes: index once, search forever.</h2>
+  <p>Indexing is slow and expensive (a vision model looks at every picture, once). Searching is quick and cheap (one comparison against stored vectors). The whole design is about keeping that asymmetry safe: never doing the expensive step twice, and never losing work when something fails.</p>
+  <figure>
+    <div class="canvas"><svg class="diagram" viewBox="0 0 938 353" width="938" role="img" aria-label="Two lanes: indexing (folders, scan, backlog, vision model and OCR, embedding, database) and searching (query, embed, cosine match, top three)" xmlns="http://www.w3.org/2000/svg"><path class="e" d="M157.8 76.0 L171.1 76.0" marker-end="url(#arr)"/><path class="e" d="M312.9 76.0 L327.0 76.0" marker-end="url(#arr)"/><path class="e" d="M461.0 76.0 L475.1 76.0" marker-end="url(#arr)"/><path class="e" d="M616.9 76.0 L630.5 76.0" marker-end="url(#arr)"/><path class="e" d="M765.5 76.0 L775.8 76.0" marker-end="url(#arr)"/><path class="e" d="M174.3 252.4 L310.4 252.4 L310.4 239.6" marker-end="url(#arr)"/><path class="e" d="M174.3 252.4 L310.4 252.4 L310.4 269.4" marker-end="url(#arr)"/><path class="e" d="M377.4 214.6 L576.4 214.6 L576.4 227.4" marker-end="url(#arr)"/><path class="e" d="M391.3 294.4 L576.4 294.4 L576.4 277.4" marker-end="url(#arr)"/><path class="e" d="M654.0 252.4 L741.1 252.4" marker-end="url(#arr)"/><path class="e dash" d="M850.0 101.0 L850.0 174.0 L576.4 174.0 L576.4 227.4" marker-end="url(#arr)"/><g class="n " id="d-f"><rect x="22.2" y="51.0" width="135.6" height="50.0" rx="7.0"/><use class="dico" href="#i-folder" x="34.2" y="60.0" width="16" height="16"/><text class="t" x="100.0" y="72.0" text-anchor="middle">Your folders</text><text class="sub" x="100.0" y="88.0" text-anchor="middle">read-only</text></g><g class="n " id="d-s"><rect x="171.1" y="51.0" width="141.8" height="50.0" rx="7.0"/><use class="dico" href="#i-refresh" x="183.1" y="60.0" width="16" height="16"/><text class="t" x="252.0" y="72.0" text-anchor="middle">scan</text><text class="sub" x="252.0" y="88.0" text-anchor="middle">diff vs. index</text></g><g class="n " id="d-b"><rect x="327.0" y="51.0" width="134.0" height="50.0" rx="7.0"/><use class="dico" href="#i-list" x="351.9" y="60.0" width="16" height="16"/><text class="t" x="404.0" y="72.0" text-anchor="middle">backlog</text><text class="sub" x="404.0" y="88.0" text-anchor="middle">the queue</text></g><g class="n hi" id="d-v"><rect x="475.1" y="51.0" width="141.8" height="50.0" rx="7.0"/><use class="dico" href="#i-eye" x="487.1" y="60.0" width="16" height="16"/><text class="t" x="556.0" y="72.0" text-anchor="middle">vision + OCR</text><text class="sub" x="556.0" y="88.0" text-anchor="middle">describe, read</text></g><g class="n " id="d-e"><rect x="630.5" y="51.0" width="135.1" height="50.0" rx="7.0"/><use class="dico" href="#i-binary" x="642.5" y="60.0" width="16" height="16"/><text class="t" x="708.0" y="72.0" text-anchor="middle">embed</text><text class="sub" x="708.0" y="88.0" text-anchor="middle">text → vector</text></g><g class="n hi" id="d-db"><rect x="775.8" y="51.0" width="148.5" height="50.0" rx="7.0"/><use class="dico" href="#i-database" x="787.8" y="60.0" width="16" height="16"/><text class="t" x="860.0" y="72.0" text-anchor="middle">SQLite</text><text class="sub" x="860.0" y="88.0" text-anchor="middle">vectors + facts</text></g><g class="n " id="d-q"><rect x="5.7" y="227.4" width="168.6" height="50.0" rx="7.0"/><use class="dico" href="#i-search" x="17.7" y="236.4" width="16" height="16"/><text class="t" x="100.0" y="248.4" text-anchor="middle">your query</text><text class="sub" x="100.0" y="264.4" text-anchor="middle">“red car at night”</text></g><g class="n " id="d-qe"><rect x="243.4" y="189.6" width="134.0" height="50.0" rx="7.0"/><use class="dico" href="#i-binary" x="258.2" y="198.6" width="16" height="16"/><text class="t" x="320.4" y="210.6" text-anchor="middle">embed query</text><text class="sub" x="320.4" y="226.6" text-anchor="middle">as typed</text></g><g class="n " id="d-hy"><rect x="229.4" y="269.4" width="161.9" height="50.0" rx="7.0"/><use class="dico" href="#i-sparkles" x="241.4" y="278.4" width="16" height="16"/><text class="t" x="320.4" y="290.4" text-anchor="middle">HyDE</text><text class="sub" x="320.4" y="306.4" text-anchor="middle">ideal description</text></g><g class="n hi" id="d-cos"><rect x="498.8" y="227.4" width="155.2" height="50.0" rx="7.0"/><use class="dico" href="#i-gauge" x="510.8" y="236.4" width="16" height="16"/><text class="t" x="586.4" y="248.4" text-anchor="middle">cosine match</text><text class="sub" x="586.4" y="264.4" text-anchor="middle">mean of 2 scores</text></g><g class="n out" id="d-top"><rect x="741.1" y="227.4" width="141.8" height="50.0" rx="7.0"/><use class="dico" href="#i-image" x="753.1" y="236.4" width="16" height="16"/><text class="t" x="822.0" y="248.4" text-anchor="middle">top 3</text><text class="sub" x="822.0" y="264.4" text-anchor="middle">path · summary</text></g><text class="elbl" x="703.0" y="178.0" text-anchor="middle">stored vectors</text><text class="lbl b" x="14.0" y="24.0" text-anchor="start">INDEX  ·  once per picture</text><text class="lbl b" x="14.0" y="166.0" text-anchor="start">SEARCH  ·  every query</text></svg></div>
+    <figcaption><b>Fig. 1</b><span>The two lanes. Dashed arrow: the search lane reads what the index lane wrote.</span></figcaption>
+  </figure>
+
+  <div class="grid g3">
+    <div class="card"><svg class="ico big" aria-hidden="true"><use href="#i-eye"/></svg><h4>Describe</h4><p>A vision model writes a structured description of each picture: scene, objects and layout, people, colours and mood, tags. A separate OCR engine reads any text in it.</p></div>
+    <div class="card"><svg class="ico big" aria-hidden="true"><use href="#i-binary"/></svg><h4>Embed</h4><p>The description and the visible text become one text document, which an embedding model turns into a vector. That vector and the facts about the file go in SQLite.</p></div>
+    <div class="card"><svg class="ico big" aria-hidden="true"><use href="#i-sparkles"/></svg><h4>Match</h4><p>A query is embedded twice: as typed, and as a model-written “ideal description” (HyDE). Cosine similarity to every stored vector ranks the three closest pictures.</p></div>
+  </div>
+
+  <h3 id="principles">Design principles</h3>
+  <div class="grid g2">
+    <div class="card"><svg class="ico big" aria-hidden="true"><use href="#i-lock"/></svg><h4>Local by construction</h4><p>Only a local Ollama is accepted. The only network traffic is what <code>setup</code> downloads, each file verified by checksum.</p></div>
+    <div class="card"><svg class="ico big" aria-hidden="true"><use href="#i-hash"/></svg><h4>Identity is the pixels</h4><p>A picture is recognised by a SHA-256 of its pixels, so renames, moves, copies and metadata edits never trigger a second analysis.</p></div>
+    <div class="card"><svg class="ico big" aria-hidden="true"><use href="#i-shield"/></svg><h4>Failures are per image</h4><p>One bad file never stops the run, and one bad run never loses work. Every kind of trouble has its own retry ladder, then a recorded outcome.</p></div>
+    <div class="card"><svg class="ico big" aria-hidden="true"><use href="#i-gauge"/></svg><h4>Measure, don't guess</h4><p>Image size, context window, timeout and memory mode come from trials on <em>your</em> computer at setup, not from defaults.</p></div>
+    <div class="card"><svg class="ico big" aria-hidden="true"><use href="#i-key"/></svg><h4>Models are locked</h4><p>Vectors from different embedding models can't be compared, so the models are pinned by digest and any drift stops the run.</p></div>
+    <div class="card"><svg class="ico big" aria-hidden="true"><use href="#i-undo"/></svg><h4>Resumable &amp; idempotent</h4><p>Every write is a transaction, the queue lives in the database, and a Ctrl+C or power cut leaves a consistent index you can simply continue.</p></div>
+  </div>
+</section>
+
+<!-- ====================================================== QUICK START -->
+<section id="quickstart">
+  <div class="eyebrow"><svg class="ico" aria-hidden="true"><use href="#i-terminal"/></svg><span class="no">01</span><span>Quick start</span></div>
+  <h2>Install, set up, add a folder, search.</h2>
+  <p>Requires Python 3.11 or newer. You do not need to install Ollama yourself: setup installs a private copy if the computer has none.</p>
+  <pre><code><span class="c"># install (or: pipx install imagent, if pip says externally-managed-environment)</span>
+pip install imagent
+
+<span class="c"># once: checks Ollama, downloads + locks 3 models, measures your computer</span>
+imagent setup
+
+<span class="c"># add a folder, scan it, index what is pending</span>
+imagent add ~/Pictures
+
+<span class="c"># find things</span>
+imagent search "red car at night"</code></pre>
+
+  <h3 id="commands">Every command</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Command</th><th>What it does</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td class="nw"><code>imagent</code></td><td>Opens an arrow-key menu of the common choices. Runs setup first if it has not been done.</td><td>Entries appear only when they make sense (no “search” before anything is indexed).</td></tr>
+      <tr><td class="nw"><code>setup</code></td><td>Inspect computer, install Ollama if needed, choose/download/pin three models, calibrate, lock.</td><td>Needs a terminal. Re-running shows model status and repairs a missing model.</td></tr>
+      <tr><td class="nw"><code>add [folder]</code></td><td>Register a folder, then a menu: scan &amp; index it, add another, delete, search.</td><td>No argument: pick from suggestions as you type.</td></tr>
+      <tr><td class="nw"><code>scan</code></td><td>Reconcile every added folder with the index, then offer to index the backlog.</td><td>Loops: re-scans after indexing and waits 60 s for your choice.</td></tr>
+      <tr><td class="nw"><code>search [query]</code></td><td>Top three pictures for a description. No query → interactive until <code>exit</code>.</td><td><code>--full</code> / <code>--short</code> choose description vs. one-line summary.</td></tr>
+      <tr><td class="nw"><code>delete [folders…]</code></td><td>Remove folders from the scan list and everything indexed from them. Two confirmations.</td><td>Offers to keep the analyses so re-adding is instant. Pictures are never touched.</td></tr>
+      <tr><td class="nw"><code>failed</code></td><td>List pictures that could not be indexed, with a reason and what to do.</td><td>Only pictures whose every retry is over are listed.</td></tr>
+      <tr><td class="nw"><code>forget</code></td><td>Erase the remembered analyses of deleted pictures. Two confirmations.</td><td>Indexed pictures and your preference are untouched.</td></tr>
+      <tr><td class="nw"><code>settings</code></td><td>How many deleted pictures to remember; summary vs. full result; uninstall.</td><td>Stored in <code>index_preferences</code>.</td></tr>
+      <tr><td class="nw"><code>uninstall</code></td><td>Delete the index, data folder, and models Imagent downloaded. Three confirmations.</td><td>Then asks whether to remove its private Ollama (default no).</td></tr>
+      <tr><td class="nw"><code>help</code></td><td>One paragraph per command. Needs no setup, database or model.</td><td>A test checks that no command is missing from it.</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="term"><div class="bar"><i></i><i></i><i></i><span>imagent search "red car at night"</span></div>
+<pre><code><span class="g">Top 3 result(s) for: </span><span class="b">'red car at night'</span><span class="g"> in 2.4s</span>
+
+<span class="b">1. IMG_4821.jpg</span>
+
+   Red sports car parked on a wet city street at night
+
+   9:42 PM 14 Mar, 2024 · iPhone 15 · 4032×3024 · 3.1 MB
+
+   /Users/you/Pictures/2024/IMG_4821.jpg
+
+<span class="b">2. DSC_0193.jpg</span>
+   …</code></pre></div>
+  <p style="font-size:13.5px;color:var(--muted)">Illustrative output; the layout (summary, then date · camera · size, then path, plus “Same picture also at:” lines for copies) is exactly what <code>commands/search.py</code> prints.</p>
+</section>
+
+<!-- ====================================================== ARCHITECTURE -->
+<section id="architecture">
+  <div class="eyebrow"><svg class="ico" aria-hidden="true"><use href="#i-layers"/></svg><span class="no">02</span><span>Architecture</span></div>
+  <h2>Thin commands over a careful engine.</h2>
+  <p>Each command is a module imported only when it runs, so <code>imagent --help</code> and typos answer instantly without loading image and model libraries. Under the commands sits an engine of four packages, and under that, foundations that know about the database, the constants, and each operating system.</p>
+  <figure>
+    <div class="canvas"><svg class="diagram" viewBox="0 0 928 577" width="928" role="img" aria-label="Layered architecture from command line through commands and engine to foundations and external dependencies" xmlns="http://www.w3.org/2000/svg"><g class="grp"><rect x="2.2" y="9.0" width="916.0" height="165.0" rx="10"/><text x="16.2" y="26.0">interface · commands/</text></g><g class="grp"><rect x="7.2" y="197.0" width="856.9" height="124.0" rx="10"/><text x="21.2" y="214.0">engine</text></g><g class="grp"><rect x="-2.9" y="333.0" width="665.3" height="108.0" rx="10"/><text x="11.1" y="350.0">foundations</text></g><g class="grp"><rect x="-12.9" y="465.0" width="851.2" height="92.0" rx="10"/><text x="1.1" y="482.0">outside the process</text></g><path class="e" d="M435.6 174.0 L435.6 197.0" marker-end="url(#arr)"/><path class="e" d="M334.8 321.0 L334.8 333.0" marker-end="url(#arr)"/><path class="e" d="M329.8 441.0 L329.8 465.0" marker-end="url(#arr)"/><g class="n hi" id="d-cli"><rect x="49.0" y="35.0" width="202.1" height="50.0" rx="7.0"/><use class="dico" href="#i-terminal" x="61.0" y="44.0" width="16" height="16"/><text class="t" x="160.0" y="56.0" text-anchor="middle">cli.py</text><text class="sub" x="160.0" y="72.0" text-anchor="middle">argparse · lazy imports</text></g><g class="n " id="d-menu"><rect x="282.2" y="35.0" width="150.0" height="50.0" rx="7.0"/><use class="dico" href="#i-list" x="298.3" y="44.0" width="16" height="16"/><text class="t" x="367.2" y="56.0" text-anchor="middle">menu.py</text><text class="sub" x="367.2" y="72.0" text-anchor="middle">arrow-key menu</text></g><g class="n soft" id="d-c0"><rect x="18.2" y="122.0" width="100.0" height="36.0" rx="7.0"/><text class="t" x="68.2" y="144.0" text-anchor="middle">setup</text></g><g class="n soft" id="d-c1"><rect x="129.7" y="122.0" width="101.0" height="36.0" rx="7.0"/><text class="t" x="180.2" y="144.0" text-anchor="middle">add · scan</text></g><g class="n soft" id="d-c2"><rect x="242.2" y="122.0" width="100.0" height="36.0" rx="7.0"/><text class="t" x="292.2" y="144.0" text-anchor="middle">search</text></g><g class="n soft" id="d-c3"><rect x="354.2" y="122.0" width="100.0" height="36.0" rx="7.0"/><text class="t" x="404.2" y="144.0" text-anchor="middle">delete</text></g><g class="n soft" id="d-c4"><rect x="466.2" y="122.0" width="100.0" height="36.0" rx="7.0"/><text class="t" x="516.2" y="144.0" text-anchor="middle">failed</text></g><g class="n soft" id="d-c5"><rect x="578.2" y="122.0" width="100.0" height="36.0" rx="7.0"/><text class="t" x="628.2" y="144.0" text-anchor="middle">forget</text></g><g class="n soft" id="d-c6"><rect x="690.2" y="122.0" width="100.0" height="36.0" rx="7.0"/><text class="t" x="740.2" y="144.0" text-anchor="middle">settings</text></g><g class="n soft" id="d-c7"><rect x="802.2" y="122.0" width="100.0" height="36.0" rx="7.0"/><text class="t" x="852.2" y="144.0" text-anchor="middle">uninstall</text></g><g class="n hi" id="d-pl"><rect x="23.2" y="223.0" width="175.3" height="82.0" rx="7.0"/><use class="dico" href="#i-route" x="35.2" y="232.0" width="16" height="16"/><text class="t" x="120.8" y="244.0" text-anchor="middle">pipeline/</text><text class="sub" x="120.8" y="260.0" text-anchor="middle">discovery · failure</text><text class="sub" x="120.8" y="276.0" text-anchor="middle">locking · progress</text><text class="sub" x="120.8" y="292.0" text-anchor="middle">versions · messages</text></g><g class="n hi" id="d-vl"><rect x="238.6" y="223.0" width="170.0" height="82.0" rx="7.0"/><use class="dico" href="#i-eye" x="254.6" y="232.0" width="16" height="16"/><text class="t" x="333.6" y="244.0" text-anchor="middle">vlm/</text><text class="sub" x="333.6" y="260.0" text-anchor="middle">client · analyzer</text><text class="sub" x="333.6" y="276.0" text-anchor="middle">calibration</text><text class="sub" x="333.6" y="292.0" text-anchor="middle">reply_validation</text></g><g class="n hi" id="d-im"><rect x="440.9" y="223.0" width="202.1" height="82.0" rx="7.0"/><use class="dico" href="#i-image" x="452.9" y="232.0" width="16" height="16"/><text class="t" x="552.0" y="244.0" text-anchor="middle">image_processing/</text><text class="sub" x="552.0" y="260.0" text-anchor="middle">hashing · preprocess</text><text class="sub" x="552.0" y="276.0" text-anchor="middle">ocr · features · memory</text><text class="sub" x="552.0" y="292.0" text-anchor="middle">convert · metadata</text></g><g class="n hi" id="d-tx"><rect x="672.8" y="231.0" width="175.3" height="66.0" rx="7.0"/><use class="dico" href="#i-file-text" x="684.8" y="240.0" width="16" height="16"/><text class="t" x="770.4" y="252.0" text-anchor="middle">text_processing/</text><text class="sub" x="770.4" y="268.0" text-anchor="middle">search-text builder</text><text class="sub" x="770.4" y="284.0" text-anchor="middle">cleaners</text></g><g class="n " id="d-db"><rect x="13.1" y="359.0" width="195.4" height="66.0" rx="7.0"/><use class="dico" href="#i-database" x="25.1" y="368.0" width="16" height="16"/><text class="t" x="120.8" y="380.0" text-anchor="middle">db/</text><text class="sub" x="120.8" y="396.0" text-anchor="middle">SQLite · WAL</text><text class="sub" x="120.8" y="412.0" text-anchor="middle">schema v6 · migrations</text></g><g class="n " id="d-cf"><rect x="238.6" y="359.0" width="170.0" height="66.0" rx="7.0"/><use class="dico" href="#i-sliders" x="264.7" y="368.0" width="16" height="16"/><text class="t" x="333.6" y="380.0" text-anchor="middle">config.py</text><text class="sub" x="333.6" y="396.0" text-anchor="middle">every constant</text><text class="sub" x="333.6" y="412.0" text-anchor="middle">+ prompts/</text></g><g class="n " id="d-os"><rect x="437.6" y="359.0" width="208.8" height="66.0" rx="7.0"/><use class="dico" href="#i-monitor" x="449.6" y="368.0" width="16" height="16"/><text class="t" x="552.0" y="380.0" text-anchor="middle">os_specific/</text><text class="sub" x="552.0" y="396.0" text-anchor="middle">memory · storage · files</text><text class="sub" x="552.0" y="412.0" text-anchor="middle">locking · convert</text></g><g class="n dash" id="d-ol"><rect x="3.1" y="491.0" width="215.5" height="50.0" rx="7.0"/><use class="dico" href="#i-server" x="15.1" y="500.0" width="16" height="16"/><text class="t" x="120.8" y="512.0" text-anchor="middle">Ollama</text><text class="sub" x="120.8" y="528.0" text-anchor="middle">vision · text · embedding</text></g><g class="n dash" id="d-ocr"><rect x="276.6" y="491.0" width="150.0" height="50.0" rx="7.0"/><use class="dico" href="#i-scan-text" x="299.4" y="500.0" width="16" height="16"/><text class="t" x="361.6" y="512.0" text-anchor="middle">RapidOCR</text><text class="sub" x="361.6" y="528.0" text-anchor="middle">ONNX runtime</text></g><g class="n dash" id="d-fs"><rect x="472.6" y="491.0" width="150.0" height="50.0" rx="7.0"/><use class="dico" href="#i-folder" x="488.1" y="500.0" width="16" height="16"/><text class="t" x="557.6" y="512.0" text-anchor="middle">your pictures</text><text class="sub" x="557.6" y="528.0" text-anchor="middle">read-only</text></g><g class="n dash" id="d-hm"><rect x="653.7" y="491.0" width="168.6" height="50.0" rx="7.0"/><use class="dico" href="#i-hard-drive" x="665.7" y="500.0" width="16" height="16"/><text class="t" x="748.0" y="512.0" text-anchor="middle">~/.imagent</text><text class="sub" x="748.0" y="528.0" text-anchor="middle">db · config · logs</text></g><text class="elbl" x="435.6" y="189.5" text-anchor="middle">run one command</text></svg></div>
+    <figcaption><b>Fig. 2</b><span>Layers, top to bottom. Dashed boxes are outside the Python process.</span></figcaption>
+  </figure>
+
+  <h3 id="modules">Module map</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Package</th><th>Responsibility</th><th>Key files</th></tr></thead>
+    <tbody>
+      <tr><td class="nw"><code>commands/</code></td><td>One module per CLI command, plus the menu and the post-<code>add</code> menu. <code>add</code> lives in <code>scan.py</code>.</td><td><code>scan.py</code> (1.4k lines), <code>setup.py</code>, <code>search.py</code></td></tr>
+      <tr><td class="nw"><code>vlm/</code></td><td>Everything that talks to Ollama: client &amp; readiness check, the analysis and query-understanding requests with their retry ladders, calibration, reply validation.</td><td><code>client.py</code>, <code>analyzer.py</code>, <code>calibration.py</code></td></tr>
+      <tr><td class="nw"><code>image_processing/</code></td><td>Reading pictures safely: hashing, resizing, EXIF, OCR (tiled), dominant colours, memory budgeting, OS-tool conversion, setup's test pictures.</td><td><code>ocr.py</code>, <code>memory.py</code>, <code>hashing.py</code></td></tr>
+      <tr><td class="nw"><code>pipeline/</code></td><td>Cross-cutting machinery: folder discovery, the failure model, single-instance locks, progress display, version fingerprints, error wording.</td><td><code>failure.py</code>, <code>discovery.py</code>, <code>versions.py</code></td></tr>
+      <tr><td class="nw"><code>text_processing/</code></td><td>Builds the exact text that gets embedded from a model reply plus OCR text.</td><td><code>formatters.py</code></td></tr>
+      <tr><td class="nw"><code>db/</code></td><td>SQLite connection, versioned schema with atomic migrations, every query.</td><td><code>schema.sql</code>, <code>connection.py</code>, <code>operations.py</code></td></tr>
+      <tr><td class="nw"><code>os_specific/</code></td><td>The only place that branches on the operating system.</td><td><code>memory.py</code>, <code>storage.py</code>, <code>files.py</code></td></tr>
+      <tr><td class="nw"><code>prompts/</code></td><td>The analysis prompt, its JSON schema, and the query prompt, shipped as package data.</td><td><code>analysis_prompt.txt</code>, <code>analysis_schema.json</code></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="disk">What lives where on disk</h3>
+  <div class="cols">
+    <pre class="tree"><code><span class="d">~/.imagent/</span>            <span class="n"># 0700</span>
+├─ imagent.db          <span class="n"># the index (0600)</span>
+├─ config.json         <span class="n"># Ollama address</span>
+├─ install_record.json <span class="n"># what setup added</span>
+├─ indexing.lock       <span class="n"># OS file locks</span>
+├─ last_error.log
+└─ test_pictures/      <span class="n"># from setup</span></code></pre>
+    <pre class="tree"><code><span class="d">~/.imagent-tools/</span>
+└─ ollama/
+   ├─ program/         <span class="n"># the unpacked build</span>
+   ├─ models/          <span class="n"># its models only</span>
+   ├─ home/            <span class="n"># its private HOME</span>
+   └─ imagent-tool.json</code></pre>
+  </div>
+  <p>The tools folder sits <em>beside</em> the data folder, not inside it, so uninstall can delete the data first and then ask, separately, whether to remove each installed program. On Windows both are in your user folder. <code>config.json</code> and <code>install_record.json</code> are written to a temp file, <code>fsync</code>ed, then swapped in with <code>os.replace</code>, so a power cut leaves the old file or the new one, never half of one.</p>
+  <div class="callout why"><div class="tt"><svg class="ico" aria-hidden="true"><use href="#i-key"/></svg>Why two folders</div><p>Imagent never pollutes an Ollama you already use: its private copy runs with its own <code>OLLAMA_MODELS</code> and a private <code>HOME</code>, so no <code>~/.ollama</code> files are left behind when it is removed.</p></div>
+</section>
+
+<!-- ====================================================== MODELS -->
+<section id="models">
+  <div class="eyebrow"><svg class="ico" aria-hidden="true"><use href="#i-cpu"/></svg><span class="no">03</span><span>Models &amp; Ollama</span></div>
+  <h2>Three roles, locked at setup.</h2>
+  <p>Imagent runs everything through <a href="https://ollama.com">Ollama</a> on this computer. You choose three models (or the same model for two roles); setup verifies each one actually works here before locking them into the database.</p>
+  <div class="grid g3">
+    <div class="card"><svg class="ico big" aria-hidden="true"><use href="#i-eye"/></svg><h4>Vision model</h4><p>Looks at each picture once and replies in JSON that must fit <code>analysis_schema.json</code>. Needs the <code>vision</code> capability. Used only while indexing.</p><span class="meta">column: vlm_model</span></div>
+    <div class="card"><svg class="ico big" aria-hidden="true"><use href="#i-sparkles"/></svg><h4>Text (“judge”) model</h4><p>Reads a search query and writes the hypothetical description. Never sees a picture. Needs <code>completion</code>. May be the vision model itself.</p><span class="meta">column: judge_model</span></div>
+    <div class="card"><svg class="ico big" aria-hidden="true"><use href="#i-binary"/></svg><h4>Embedding model</h4><p>Turns descriptions and queries into vectors. Used by both lanes. Needs <code>embedding</code>.</p><span class="meta">column: embedding_model</span></div>
+  </div>
+
+  <h3 id="locking">How the lock works</h3>
+  <ol class="steps">
+    <li><h4>Pin a private copy</h4><p>After download, each model is <code>ollama cp</code>'d to <code>imagent-pin/&lt;name&gt;:&lt;first 12 of digest&gt;</code>. Ollama keeps the underlying files while the copy exists, so a later <code>ollama pull</code> of the original can't change what Imagent uses.</p></li>
+    <li><h4>Store the digests</h4><p><code>model_settings</code> (a single row, enforced by <code>CHECK (id = 1)</code>) records each model name, its digest, and the embedding dimension measured by a real embed call.</p></li>
+    <li><h4>Check before every run</h4><p><code>check_ready()</code> compares installed digests with the stored ones. A mismatch raises <code>NotReady</code> with an explanation. For the embedding model: “vectors made by another version cannot be compared with the ones already stored”.</p></li>
+    <li><h4>Stamp every record</h4><p>Each indexed image stores the vision model digest, the SHA-256 of the prompt and of the schema, the search-text version, the OCR library, Ollama and Imagent versions. That is what makes reuse safe, and lets “parked” files retry when the model or prompt changes.</p></li>
+  </ol>
+  <div class="callout"><div class="tt"><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg>Consequence</div><p>To use different models you uninstall and set up again, which clears the index. That is deliberate: mixing embeddings from two models silently ruins every search.</p></div>
+
+  <h3 id="ollama-rules">Rules for the Ollama server</h3>
+  <ul>
+    <li><strong>Local only.</strong> A <code>config.json</code> pointing at another machine is rejected and reset to <code>http://localhost:11434</code>.</li>
+    <li><strong>Version ≥ 0.5.0</strong> (structured output). An older system Ollama is left alone; Imagent installs its own copy.</li>
+    <li><strong>Started on demand.</strong> If the server isn't running, <code>ollama serve</code> is launched in its own session/process group and stopped when Imagent exits, including on <code>SIGTERM</code>/<code>SIGHUP</code>.</li>
+    <li><strong>Request options never change</strong> within a run (<code>num_ctx</code>, <code>use_mmap</code>, <code>temperature: 0</code>, <code>seed: 0</code>), because Ollama reloads a model whenever they do.</li>
+    <li><strong>Memory hygiene.</strong> Searching refuses to start while another model is loaded (it would throttle the device) and tells you if indexing is the cause.</li>
+  </ul>
+</section>
+
+<!-- ====================================================== SETUP -->
+<section id="setup">
+  <div class="eyebrow"><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg><span class="no">04</span><span>Flow · Setup</span></div>
+  <h2>From a bare computer to locked models.</h2>
+  <p><code>imagent setup</code> is interactive and is the only command that touches the internet. It runs by itself the first time anything else needs it, and it is safe to run again: it then shows the status of the locked models and repairs a missing one.</p>
+  <figure>
+    <div class="canvas"><svg class="diagram" viewBox="0 0 675 823" width="675" role="img" aria-label="Setup flowchart from checking the computer to locking the models" xmlns="http://www.w3.org/2000/svg"><path class="e" d="M190.0 76.0 L190.0 100.0" marker-end="url(#arr)"/><path class="e" d="M190.0 150.0 L190.0 180.0" marker-end="url(#arr)"/><path class="e" d="M190.0 218.0 L190.0 248.0" marker-end="url(#arr)"/><path class="e" d="M321.0 199.0 L345.0 199.0" marker-end="url(#arr)"/><path class="e" d="M490.0 224.0 L190.0 224.0 L190.0 248.0" marker-end="url(#arr)"/><path class="e" d="M190.0 298.0 L190.0 322.0" marker-end="url(#arr)"/><path class="e dash" d="M365.0 273.0 L315.0 273.0" marker-end="url(#arr)"/><path class="e" d="M190.0 372.0 L190.0 396.0" marker-end="url(#arr)"/><path class="e" d="M190.0 446.0 L190.0 470.0" marker-end="url(#arr)"/><path class="e" d="M190.0 520.0 L190.0 550.0" marker-end="url(#arr)"/><path class="e" d="M190.0 588.0 L190.0 618.0" marker-end="url(#arr)"/><path class="e" d="M321.0 569.0 L355.0 569.0" marker-end="url(#arr)"/><path class="e" d="M190.0 668.0 L190.0 692.0" marker-end="url(#arr)"/><path class="e" d="M190.0 742.0 L190.0 773.0" marker-end="url(#arr)"/><path class="e dash" d="M490.0 551.0 L490.0 311.5 L285.0 311.5 L285.0 291.0" marker-end="url(#arr)"/><g class="n hi" id="d-a"><rect x="65.0" y="26.0" width="250.0" height="50.0" rx="7.0"/><use class="dico" href="#i-terminal" x="80.8" y="35.0" width="16" height="16"/><text class="t" x="200.0" y="47.0" text-anchor="middle">imagent setup</text><text class="sub" x="200.0" y="63.0" text-anchor="middle">needs an interactive terminal</text></g><g class="n " id="d-b"><rect x="25.0" y="100.0" width="330.0" height="50.0" rx="7.0"/><use class="dico" href="#i-monitor" x="47.3" y="109.0" width="16" height="16"/><text class="t" x="200.0" y="121.0" text-anchor="middle">Inspect computer · load OCR engine</text><text class="sub" x="200.0" y="137.0" text-anchor="middle">RAM · CPU · GPU report; RapidOCR models</text></g><g class="n dec" id="d-c"><rect x="59.0" y="180.0" width="262.0" height="38.0" rx="19.0"/><text class="t" x="190.0" y="203.0" text-anchor="middle">Ollama ≥ 0.5.0 available?</text></g><g class="n " id="d-c2"><rect x="345.0" y="174.0" width="290.0" height="50.0" rx="7.0"/><use class="dico" href="#i-download" x="364.1" y="183.0" width="16" height="16"/><text class="t" x="500.0" y="195.0" text-anchor="middle">Install a private Ollama</text><text class="sub" x="500.0" y="211.0" text-anchor="middle">~/.imagent-tools · checksum-pinned</text></g><g class="n " id="d-m"><rect x="65.0" y="248.0" width="250.0" height="50.0" rx="7.0"/><use class="dico" href="#i-cpu" x="94.2" y="257.0" width="16" height="16"/><text class="t" x="200.0" y="269.0" text-anchor="middle">Choose three models</text><text class="sub" x="200.0" y="285.0" text-anchor="middle">vision · text · embedding</text></g><g class="n soft" id="d-m2"><rect x="365.0" y="248.0" width="250.0" height="50.0" rx="7.0"/><use class="dico" href="#i-sparkles" x="400.9" y="257.0" width="16" height="16"/><text class="t" x="500.0" y="269.0" text-anchor="middle">Help: “Ask AI” prompt</text><text class="sub" x="500.0" y="285.0" text-anchor="middle">copied to the clipboard</text></g><g class="n " id="d-dl"><rect x="40.0" y="322.0" width="300.0" height="50.0" rx="7.0"/><use class="dico" href="#i-download" x="80.8" y="331.0" width="16" height="16"/><text class="t" x="200.0" y="343.0" text-anchor="middle">Download, then pin copies</text><text class="sub" x="200.0" y="359.0" text-anchor="middle">imagent-pin/&lt;name&gt;:&lt;digest12&gt;</text></g><g class="n " id="d-vf"><rect x="40.0" y="396.0" width="300.0" height="50.0" rx="7.0"/><use class="dico" href="#i-shield" x="64.1" y="405.0" width="16" height="16"/><text class="t" x="200.0" y="417.0" text-anchor="middle">Verify</text><text class="sub" x="200.0" y="433.0" text-anchor="middle">capabilities · embedding dimension</text></g><g class="n " id="d-cal"><rect x="25.0" y="470.0" width="330.0" height="50.0" rx="7.0"/><use class="dico" href="#i-gauge" x="54.0" y="479.0" width="16" height="16"/><text class="t" x="200.0" y="491.0" text-anchor="middle">Calibrate this computer</text><text class="sub" x="200.0" y="507.0" text-anchor="middle">image edge · context · mmap · timeout</text></g><g class="n dec" id="d-ok"><rect x="59.0" y="550.0" width="262.0" height="38.0" rx="19.0"/><text class="t" x="190.0" y="573.0" text-anchor="middle">Every model works here?</text></g><g class="n dash" id="d-rm"><rect x="355.0" y="544.0" width="270.0" height="50.0" rx="7.0"/><use class="dico" href="#i-trash" x="380.9" y="553.0" width="16" height="16"/><text class="t" x="500.0" y="565.0" text-anchor="middle">Remove the failed model</text><text class="sub" x="500.0" y="581.0" text-anchor="middle">(only if setup downloaded it)</text></g><g class="n hi" id="d-lock"><rect x="0.0" y="618.0" width="380.0" height="50.0" rx="7.0"/><use class="dico" href="#i-lock" x="13.8" y="627.0" width="16" height="16"/><text class="t" x="200.0" y="639.0" text-anchor="middle">Lock</text><text class="sub" x="200.0" y="655.0" text-anchor="middle">model_settings + device_settings, one transaction</text></g><g class="n " id="d-tp"><rect x="-20.0" y="692.0" width="420.0" height="50.0" rx="7.0"/><use class="dico" href="#i-image" x="6.5" y="701.0" width="16" height="16"/><text class="t" x="200.0" y="713.0" text-anchor="middle">Check test pictures · choose “remember deleted”</text><text class="sub" x="200.0" y="729.0" text-anchor="middle">23 MB zip, sha256-pinned · 0/100/500/1000/2000/5000</text></g><g class="n out" id="d-fin"><rect x="90.0" y="773.0" width="200.0" height="36.0" rx="7.0"/><use class="dico" href="#i-check" x="126.9" y="783.0" width="16" height="16"/><text class="t" x="200.0" y="795.0" text-anchor="middle">Setup complete</text></g><text class="elbl" x="190.0" y="237.0" text-anchor="middle">yes</text><text class="elbl" x="333.0" y="203.0" text-anchor="middle">no</text><text class="elbl" x="190.0" y="607.0" text-anchor="middle">yes</text><text class="elbl" x="338.0" y="573.0" text-anchor="middle">no</text><text class="elbl" x="490.0" y="359.7" text-anchor="middle">ask for other models</text></svg></div>
+    <figcaption><b>Fig. 3</b><span>The setup flow. The dashed loop is how a model that can't run on this computer is handled.</span></figcaption>
+    <div class="legend"><span><i class="dec"></i>decision</span><span><i class="out"></i>end state</span><span><i class="dash"></i>side branch</span></div>
+  </figure>
+
+  <h3 id="setup-models">Choosing models without guessing</h3>
+  <p>Setup asks for three model names, validates each against the Ollama registry (<code>registry.ollama.ai</code>, a manifest lookup showing its size), and shows a review screen before downloading anything. If you aren't sure what to choose, a menu item copies a carefully written prompt to the clipboard (or prints it) for any AI chat. The prompt embeds your actual RAM/CPU/GPU, the exact context and image size Imagent will use, memory-budget rules for indexing and searching, and, after a failed attempt, the list of models that already failed here and why.</p>
+  <p>Names you've confirmed are kept in <code>config.json</code> under <code>pending_models</code> until setup finishes, so an interrupted setup shows them again instead of making you retype.</p>
+
+  <h3 id="setup-ollama">Installing Ollama safely</h3>
+  <p>When no usable Ollama exists, setup installs the official standalone build into <code>~/.imagent-tools/ollama</code> with no administrator rights, no package manager and no <code>PATH</code> change. The chain of trust is short and checkable:</p>
+  <ol class="steps">
+    <li><h4>Fetch the release's checksum list</h4><p><code>sha256sum.txt</code> from the pinned Ollama release (<code>OLLAMA_VERSION</code> in <code>config.py</code>).</p></li>
+    <li><h4>Verify the list itself</h4><p>Its SHA-256 must equal <code>OLLAMA_MANIFEST_SHA256</code>, a constant compiled into Imagent. File names and per-file sums are then <em>read from</em> the list; none are hardcoded.</p></li>
+    <li><h4>Pick the build for this machine</h4><p>OS + CPU (<code>ollama-linux-amd64</code>, <code>ollama-darwin</code>, …) plus, where applicable, the extra GPU archive: <code>rocm</code> for AMD on Linux/Windows, <code>jetpack5</code>/<code>jetpack6</code> for NVIDIA Jetson. A machine with an NVIDIA GPU gets no extras.</p></li>
+    <li><h4>Download and verify each archive</h4><p>Streamed to disk while hashing; a mismatch aborts and removes the file.</p></li>
+    <li><h4>Unpack defensively</h4><p>Archive members are checked before extraction (<code>_check_tar_member</code>) so a crafted path can't escape the destination. Extras unpack over the base build.</p></li>
+    <li><h4>Swap atomically, then prove it runs</h4><p>Unpack into <code>program.partial</code>, <code>os.replace</code> it to <code>program</code> (a half-unpacked folder never looks installed), run <code>ollama --version</code>. On any failure the partial work is removed and you're told to install Ollama manually.</p></li>
+  </ol>
+
+  <h3 id="calibration">Calibration: measuring this computer</h3>
+  <p>The values that decide whether indexing works at all (how big a picture the model can take, how large a context window, how long to wait, whether to page the model from disk) depend on the machine, so setup measures them by sending the vision model the <em>real prompt and schema</em> with a synthetic picture drawn by Pillow (nothing is downloaded or shipped).</p>
+  <ol class="steps">
+    <li><h4>Start large, step down</h4><p>Try a long edge of 1024 px; each failure tries <code>×0.75</code>, down to a floor of 336 px (below that the model gets too little detail to be useful).</p></li>
+    <li><h4>Choose a memory mode</h4><p>Load the model fully when it fits in free memory with 25% headroom; otherwise page it in from disk (<code>use_mmap</code>). If one way fails, try the other.</p></li>
+    <li><h4>Fit the context window</h4><p>Smallest power of two that holds the prompt, that image, and a reply with room to raise the output cap once (2200 × 1.5 tokens). Bounded by what the model supports.</p></li>
+    <li><h4>Time it</h4><p>Two 48-token trials give prefill and tokens/second. <code>timeout = ceil((load + prefill + 2200 / speed) × 2)</code>.</p></li>
+    <li><h4>Prove it can do the job</h4><p>One full description, asked the way indexing asks, <em>including the retry ladders</em>. A model that can't write a usable one is rejected however fast it is.</p></li>
+    <li><h4>Do the two models fit together?</h4><p>Embed a ~500-token text while the vision model is still loaded. If that fails, set <code>one_model_at_a_time</code>: indexing then unloads one before loading the other.</p></li>
+  </ol>
+  <div class="callout warn"><div class="tt"><svg class="ico" aria-hidden="true"><use href="#i-alert"/></svg>Out of memory at every size?</div><p>Before shrinking the picture, setup lists the five biggest memory-using programs and asks whether to try again from the largest size after you close some. If a model truly can't run, setup says which one, deletes what it downloaded (never a model that was already on your computer), and asks again.</p></div>
+  <p>Results are stored in <code>device_settings</code> and applied by <code>config.apply_device_settings()</code> before every run. They are measured once; re-running setup measures again only if that never completed.</p>
+</section>
+
+<!-- ====================================================== SCANNING -->
+<section id="scanning">
+  <div class="eyebrow"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg><span class="no">05</span><span>Flow · Scanning</span></div>
+  <h2>A cheap pass that decides what's worth the model.</h2>
+  <p>Scanning compares a folder with the index using only the file system and hashes. It never calls a model. Its only job is to put the right files in the <code>backlog</code> and keep the index truthful about what moved, changed or vanished.</p>
+
+  <h3 id="discovery">What counts as a picture</h3>
+  <div class="kv">
+    <div>Extensions</div><div><code>.jpg .jpeg .png .webp .heic .heif .bmp .tiff .tif .gif .avif</code>, case-insensitive. HEIC is enabled by registering <code>pillow-heif</code>.</div>
+    <div>Skipped folders</div><div>Names starting with <code>.</code>, OS-hidden folders (macOS hidden flag, Windows hidden attribute), <code>node_modules</code>, <code>site-packages</code>, recycle bins and snapshots (<code>$RECYCLE.BIN</code>, <code>#recycle</code>, <code>@eaDir</code>), Windows system folders, <code>__MACOSX</code>, and photo-library packages (<code>.photoslibrary</code>, <code>.lrdata</code>, <code>.app</code>, …).</div>
+    <div>Skipped files</div><div><code>._name.jpg</code> (macOS metadata companions), empty files, files whose name is not valid UTF-8 (reported, with a request to rename).</div>
+    <div>Links</div><div>Symlinked folders are not followed; broken links are not images.</div>
+    <div>Cloud files</div><div>iCloud / OneDrive placeholders are detected from <code>stat</code> flags (reading them would download them) and are neither read nor forgotten.</div>
+  </div>
+  <p>A folder must be on this computer's own disk. Network drives and removable disks are refused when added, because a drive that disappears mid-run would otherwise turn into a stream of per-file failures. Overlapping folders (one inside another) are also refused, so every file belongs to exactly one <em>root</em>.</p>
+
+  <h3 id="classification">How every file is classified</h3>
+  <p>The order matters: first, new paths are paired with vanished ones (so a rename is never mistaken for “delete + add”), then each remaining known path is checked from cheapest signal to most expensive.</p>
+  <figure>
+    <div class="canvas"><svg class="diagram" viewBox="0 0 1029 736" width="1029" role="img" aria-label="Decision tree used by scan to classify every file" xmlns="http://www.w3.org/2000/svg"><path class="e" d="M500.0 80.0 L500.0 102.0" marker-end="url(#arr)"/><path class="e" d="M399.0 121.0 L304.0 121.0 L304.0 168.0" marker-end="url(#arr)"/><path class="e" d="M601.0 121.0 L696.0 121.0 L696.0 165.0" marker-end="url(#arr)"/><path class="e" d="M223.0 187.0 L173.0 187.0" marker-end="url(#arr)"/><path class="e" d="M304.0 206.0 L304.0 234.0" marker-end="url(#arr)"/><path class="e" d="M213.0 253.0 L173.0 253.0" marker-end="url(#arr)"/><path class="e" d="M304.0 272.0 L304.0 300.0" marker-end="url(#arr)"/><path class="e" d="M223.0 319.0 L184.1 319.0" marker-end="url(#arr)"/><path class="e" d="M304.0 338.0 L304.0 366.0" marker-end="url(#arr)"/><path class="e" d="M213.0 385.0 L178.0 385.0" marker-end="url(#arr)"/><path class="e" d="M304.0 404.0 L304.0 426.0" marker-end="url(#arr)"/><path class="e" d="M782.0 187.0 L941.0 187.0 L941.0 195.0" marker-end="url(#arr)"/><path class="e" d="M696.0 209.0 L696.0 231.0" marker-end="url(#arr)"/><path class="e" d="M782.0 253.0 L941.0 253.0 L941.0 245.0" marker-end="url(#arr)"/><path class="e" d="M696.0 275.0 L696.0 294.0" marker-end="url(#arr)"/><path class="e" d="M500.0 581.6 L500.0 600.6" marker-end="url(#arr)"/><path class="e" d="M596.0 622.6 L755.6 622.6" marker-end="url(#arr)"/><path class="e" d="M500.0 644.6 L500.0 663.6" marker-end="url(#arr)"/><path class="e" d="M631.0 688.6 L758.2 688.6" marker-end="url(#arr)"/><path class="e" d="M369.0 688.6 L291.2 688.6" marker-end="url(#arr)"/><g class="n hi" id="d-st"><rect x="410.3" y="30.0" width="179.4" height="50.0" rx="7.0"/><use class="dico" href="#i-image" x="422.3" y="39.0" width="16" height="16"/><text class="t" x="510.0" y="51.0" text-anchor="middle">image file on disk</text><text class="sub" x="510.0" y="67.0" text-anchor="middle">path → mtime</text></g><g class="n dec" id="d-pi"><rect x="399.0" y="102.0" width="202.0" height="38.0" rx="19.0"/><text class="t" x="500.0" y="125.0" text-anchor="middle">path already indexed?</text></g><g class="n dec" id="d-m1"><rect x="223.0" y="168.0" width="162.0" height="38.0" rx="19.0"/><text class="t" x="304.0" y="191.0" text-anchor="middle">mtime changed?</text></g><g class="n dec" id="d-m2"><rect x="213.0" y="234.0" width="182.0" height="38.0" rx="19.0"/><text class="t" x="304.0" y="257.0" text-anchor="middle">file bytes changed?</text></g><g class="n dec" id="d-m3"><rect x="223.0" y="300.0" width="162.0" height="38.0" rx="19.0"/><text class="t" x="304.0" y="323.0" text-anchor="middle">pixels changed?</text></g><g class="n dec" id="d-m4"><rect x="213.0" y="366.0" width="182.0" height="38.0" rx="19.0"/><text class="t" x="304.0" y="389.0" text-anchor="middle">EXIF facts changed?</text></g><g class="n out" id="d-o1"><rect x="43.0" y="162.0" width="130.0" height="50.0" rx="7.0"/><text class="t" x="108.0" y="183.0" text-anchor="middle">up to date</text><text class="sub" x="108.0" y="199.0" text-anchor="middle">nothing to do</text></g><g class="n out" id="d-o2"><rect x="43.0" y="228.0" width="130.0" height="50.0" rx="7.0"/><text class="t" x="108.0" y="249.0" text-anchor="middle">up to date</text><text class="sub" x="108.0" y="265.0" text-anchor="middle">mtime refreshed</text></g><g class="n out" id="d-o3"><rect x="32.0" y="294.0" width="152.1" height="50.0" rx="7.0"/><text class="t" x="108.0" y="315.0" text-anchor="middle">queued · modified</text><text class="sub" x="108.0" y="331.0" text-anchor="middle">analysed again</text></g><g class="n out" id="d-o4"><rect x="38.0" y="360.0" width="140.0" height="50.0" rx="7.0"/><text class="t" x="108.0" y="381.0" text-anchor="middle">details updated</text><text class="sub" x="108.0" y="397.0" text-anchor="middle">no model call</text></g><g class="n out" id="d-o5"><rect x="226.3" y="426.0" width="155.3" height="50.0" rx="7.0"/><text class="t" x="304.0" y="447.0" text-anchor="middle">up to date</text><text class="sub" x="304.0" y="463.0" text-anchor="middle">file info refreshed</text></g><g class="n dec" id="d-r1"><rect x="610.0" y="165.0" width="172.0" height="44.0" rx="22.0"/><text class="t" x="696.0" y="183.0" text-anchor="middle">same bytes as a</text><text class="sub" x="696.0" y="199.0" text-anchor="middle">vanished file?</text></g><g class="n dec" id="d-r2"><rect x="610.0" y="231.0" width="172.0" height="44.0" rx="22.0"/><text class="t" x="696.0" y="249.0" text-anchor="middle">same pixels as a</text><text class="sub" x="696.0" y="265.0" text-anchor="middle">vanished file?</text></g><g class="n out" id="d-o6"><rect x="863.4" y="195.0" width="155.3" height="50.0" rx="7.0"/><text class="t" x="941.0" y="216.0" text-anchor="middle">renamed / moved</text><text class="sub" x="941.0" y="232.0" text-anchor="middle">record follows file</text></g><g class="n out" id="d-o7"><rect x="626.0" y="294.0" width="140.0" height="50.0" rx="7.0"/><text class="t" x="696.0" y="315.0" text-anchor="middle">queued · new</text><text class="sub" x="696.0" y="331.0" text-anchor="middle">to be analysed</text></g><g class="n hi" id="d-g0"><rect x="368.8" y="531.6" width="262.4" height="50.0" rx="7.0"/><use class="dico" href="#i-trash" x="380.8" y="540.6" width="16" height="16"/><text class="t" x="510.0" y="552.6" text-anchor="middle">indexed path missing</text><text class="sub" x="510.0" y="568.6" text-anchor="middle">folder readable · not cloud-only</text></g><g class="n dec" id="d-g1"><rect x="404.0" y="600.6" width="192.0" height="44.0" rx="22.0"/><text class="t" x="500.0" y="618.6" text-anchor="middle">found in another</text><text class="sub" x="500.0" y="634.6" text-anchor="middle">added folder?</text></g><g class="n dec" id="d-g2"><rect x="369.0" y="663.6" width="262.0" height="50.0" rx="25.0"/><text class="t" x="500.0" y="684.6" text-anchor="middle">delete guard trips?</text><text class="sub" x="500.0" y="700.6" text-anchor="middle">dir empty · ≥10 gone &amp; &gt;50%</text></g><g class="n out" id="d-p1"><rect x="755.6" y="597.6" width="155.3" height="50.0" rx="7.0"/><text class="t" x="833.2" y="618.6" text-anchor="middle">moved out</text><text class="sub" x="833.2" y="634.6" text-anchor="middle">record follows file</text></g><g class="n out" id="d-p2"><rect x="758.2" y="663.6" width="150.0" height="50.0" rx="7.0"/><text class="t" x="833.2" y="684.6" text-anchor="middle">blocked</text><text class="sub" x="833.2" y="700.6" text-anchor="middle">asks [y/N] first</text></g><g class="n out" id="d-p3"><rect x="101.2" y="663.6" width="190.0" height="50.0" rx="7.0"/><text class="t" x="196.2" y="684.6" text-anchor="middle">deleted from index</text><text class="sub" x="196.2" y="700.6" text-anchor="middle">analysis kept if enabled</text></g><text class="elbl" x="356.4" y="125.0" text-anchor="middle">yes</text><text class="elbl" x="642.7" y="125.0" text-anchor="middle">no</text><text class="elbl" x="198.0" y="191.0" text-anchor="middle">no</text><text class="elbl" x="304.0" y="224.0" text-anchor="middle">yes</text><text class="elbl" x="193.0" y="257.0" text-anchor="middle">no</text><text class="elbl" x="304.0" y="290.0" text-anchor="middle">yes</text><text class="elbl" x="203.5" y="323.0" text-anchor="middle">yes</text><text class="elbl" x="304.0" y="356.0" text-anchor="middle">no</text><text class="elbl" x="195.5" y="389.0" text-anchor="middle">yes</text><text class="elbl" x="304.0" y="419.0" text-anchor="middle">no</text><text class="elbl" x="848.8" y="191.0" text-anchor="middle">yes</text><text class="elbl" x="696.0" y="224.0" text-anchor="middle">no</text><text class="elbl" x="848.8" y="257.0" text-anchor="middle">yes</text><text class="elbl" x="696.0" y="288.5" text-anchor="middle">no</text><text class="elbl" x="675.8" y="626.6" text-anchor="middle">yes</text><text class="elbl" x="500.0" y="658.1" text-anchor="middle">no</text><text class="elbl" x="694.6" y="692.6" text-anchor="middle">yes</text><text class="elbl" x="330.1" y="692.6" text-anchor="middle">no</text><text class="lbl b" x="10.0" y="14.0" text-anchor="start">A · FILES ON DISK NOW</text><text class="lbl b" x="10.0" y="489.6" text-anchor="start">B · INDEXED PATHS THAT ARE MISSING</text></svg></div>
+    <figcaption><b>Fig. 4</b><span>Scan decision tree. Part A for files on disk; part B for indexed paths that are missing.</span></figcaption>
+    <div class="legend"><span><i class="dec"></i>question</span><span><i class="out"></i>outcome</span></div>
+  </figure>
+
+  <h4>Why two hashes</h4>
+  <div class="tw"><table>
+    <thead><tr><th>Hash</th><th>Covers</th><th>Used for</th></tr></thead>
+    <tbody>
+      <tr><td><code>hash</code></td><td>SHA-256 of the file's <em>bytes</em>, read in 64 KB chunks.</td><td>Detecting that a file changed at all; the first test for a moved/renamed file.</td></tr>
+      <tr><td><code>pixel_hash</code></td><td>SHA-256 of the <em>pixels after EXIF rotation</em>, hashed in ~1 MB bands so no second copy is held. Palette images hash their colours.</td><td>Telling an edited picture (re-analyse) from changed metadata (just refresh EXIF facts); recognising copies and moved files whose metadata was edited; analysis reuse.</td></tr>
+    </tbody>
+  </table></div>
+  <p>The expensive file read only happens when something could plausibly match: a new file is hashed only if its size equals that of a vanished file; pixel-hashed only if its sides match a vanished picture's. A folder of genuinely new pictures costs nothing extra.</p>
+
+  <h3 id="guards">Guards against a scan that can't see</h3>
+  <div class="grid g2">
+    <div class="card"><svg class="ico big" aria-hidden="true"><use href="#i-folder"/></svg><h4>Unreadable subfolders</h4><p>Whatever lies in a folder that can't be listed is <em>unknown</em>, not gone. Its indexed pictures are left alone, and not treated as moved.</p></div>
+    <div class="card"><svg class="ico big" aria-hidden="true"><use href="#i-hard-drive"/></svg><h4>Mass-delete guard</h4><p>If the folder shows no pictures at all while some are indexed, or ≥ 10 are gone <em>and</em> they're more than 50% of the folder's index, nothing is deleted until you answer <code>y</code>. Typical cause: an unplugged drive.</p></div>
+    <div class="card"><svg class="ico big" aria-hidden="true"><use href="#i-cloud"/></svg><h4>Cloud-only files</h4><p>Counted and listed as skipped, with “what is indexed of them was kept”. Imagent does not use the internet while it runs.</p></div>
+    <div class="card"><svg class="ico big" aria-hidden="true"><use href="#i-users"/></svg><h4>Multiple folders</h4><p>A scan only reconciles its own root. Before deleting, indexed pictures missing from this root are looked for in your <em>other</em> added folders, so a move between folders works whichever is scanned first.</p></div>
+  </div>
+
+  <h3 id="scan-report">What the report says</h3>
+  <div class="term"><div class="bar"><i></i><i></i><i></i><span>imagent scan</span></div>
+<pre><code><span class="b">/Users/you/Pictures</span>
+  Already indexed : 1204
+  To index        : 37
+  Failed          : 2
+  Moved elsewhere : 0
+  Deleted files   : 5
+  Skipped         : 3 (1 empty, 2 not downloaded)
+
+37 file(s) in the backlog are pending indexing. Run indexing now? [y/N]:</code></pre></div>
+  <p>“Already indexed” includes files that were merely renamed, moved, or had EXIF details refreshed. “Failed” counts queued files whose every retry is already over, so the report never claims they are “waiting”.</p>
+</section>
+
+<!-- ====================================================== INDEXING -->
+<section id="indexing">
+  <div class="eyebrow"><svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg><span class="no">06</span><span>Flow · Indexing</span></div>
+  <h2>One picture, one trip through the pipeline.</h2>
+  <p>Indexing takes every file in the <code>backlog</code> (including leftovers from an interrupted run) and runs each through the same pipeline. Only one indexing run may exist at a time: an OS-level file lock (<code>flock</code> / <code>msvcrt.locking</code>) is held for its duration and vanishes the instant the process dies, so there is never a stale lock to clean up.</p>
+  <figure>
+    <div class="canvas"><svg class="diagram" viewBox="0 0 802 606" width="802" role="img" aria-label="Indexing pipeline for one image" xmlns="http://www.w3.org/2000/svg"><g class="grp"><rect x="410.2" y="260.6" width="377.5" height="327.6" rx="10"/><text x="424.2" y="277.6">analyse_image()</text></g><path class="e" d="M209.0 72.0 L209.0 84.0" marker-end="url(#arr)"/><path class="e" d="M209.0 134.0 L209.0 152.0" marker-end="url(#arr)"/><path class="e" d="M209.0 190.0 L209.0 214.0" marker-end="url(#arr)"/><path class="e" d="M345.0 171.0 L390.8 171.0" marker-end="url(#arr)"/><path class="e" d="M209.0 252.0 L209.0 288.6" marker-end="url(#arr)"/><path class="e" d="M360.0 233.0 L454.0 233.0" marker-end="url(#arr)"/><path class="e" d="M209.0 338.6 L209.0 353.7" marker-end="url(#arr)"/><path class="e" d="M209.0 403.7 L209.0 415.7" marker-end="url(#arr)"/><path class="e" d="M209.0 465.7 L209.0 477.7" marker-end="url(#arr)"/><path class="e" d="M209.0 527.7 L209.0 539.7" marker-end="url(#arr)"/><path class="e dash" d="M339.0 313.6 L434.0 313.6" marker-end="url(#arr)"/><path class="e" d="M599.0 338.6 L599.0 347.5" marker-end="url(#arr)"/><path class="e" d="M599.0 397.5 L599.0 406.4" marker-end="url(#arr)"/><path class="e" d="M599.0 456.4 L599.0 465.3" marker-end="url(#arr)"/><path class="e" d="M599.0 515.3 L599.0 524.2" marker-end="url(#arr)"/><g class="n " id="d-a"><rect x="44.0" y="22.0" width="330.0" height="50.0" rx="7.0"/><use class="dico" href="#i-cloud" x="63.0" y="31.0" width="16" height="16"/><text class="t" x="219.0" y="43.0" text-anchor="middle">Check file</text><text class="sub" x="219.0" y="59.0" text-anchor="middle">cloud placeholder? skip, no attempt used</text></g><g class="n " id="d-b"><rect x="44.0" y="84.0" width="330.0" height="50.0" rx="7.0"/><use class="dico" href="#i-hash" x="69.2" y="93.0" width="16" height="16"/><text class="t" x="219.0" y="105.0" text-anchor="middle">Hash bytes · read EXIF + file facts</text><text class="sub" x="219.0" y="121.0" text-anchor="middle">SHA-256 · size · mtime · camera · GPS</text></g><g class="n dec" id="d-c"><rect x="73.0" y="152.0" width="272.0" height="38.0" rx="19.0"/><text class="t" x="209.0" y="175.0" text-anchor="middle">unchanged since last run?</text></g><g class="n out" id="d-sk"><rect x="390.8" y="153.0" width="120.0" height="36.0" rx="7.0"/><text class="t" x="450.8" y="175.0" text-anchor="middle">skipped</text></g><g class="n dec" id="d-d"><rect x="58.0" y="214.0" width="302.0" height="38.0" rx="19.0"/><text class="t" x="209.0" y="237.0" text-anchor="middle">same pixels already analysed?</text></g><g class="n hi" id="d-ru"><rect x="454.0" y="200.0" width="290.0" height="66.0" rx="7.0"/><use class="dico" href="#i-copy" x="479.8" y="209.0" width="16" height="16"/><text class="t" x="609.0" y="221.0" text-anchor="middle">reuse analysis + vector</text><text class="sub" x="609.0" y="237.0" text-anchor="middle">models · prompt · OCR must match</text><text class="sub" x="609.0" y="253.0" text-anchor="middle">then straight to save</text></g><g class="n hi" id="d-an"><rect x="79.0" y="288.6" width="260.0" height="50.0" rx="7.0"/><use class="dico" href="#i-eye" x="130.0" y="297.6" width="16" height="16"/><text class="t" x="219.0" y="309.6" text-anchor="middle">analyse_image()</text><text class="sub" x="219.0" y="325.6" text-anchor="middle">details on the right</text></g><g class="n " id="d-st"><rect x="59.0" y="353.7" width="300.0" height="50.0" rx="7.0"/><use class="dico" href="#i-file-text" x="86.5" y="362.7" width="16" height="16"/><text class="t" x="219.0" y="374.7" text-anchor="middle">Build search text</text><text class="sub" x="219.0" y="390.7" text-anchor="middle">description · tags · visible text</text></g><g class="n " id="d-em"><rect x="44.0" y="415.7" width="330.0" height="50.0" rx="7.0"/><use class="dico" href="#i-binary" x="66.3" y="424.7" width="16" height="16"/><text class="t" x="219.0" y="436.7" text-anchor="middle">Embed</text><text class="sub" x="219.0" y="452.7" text-anchor="middle">split &amp; average if the text is too long</text></g><g class="n hi" id="d-sv"><rect x="9.0" y="477.7" width="400.0" height="50.0" rx="7.0"/><use class="dico" href="#i-database" x="42.9" y="486.7" width="16" height="16"/><text class="t" x="219.0" y="498.7" text-anchor="middle">Save in one transaction</text><text class="sub" x="219.0" y="514.7" text-anchor="middle">image_data + text_embeddings + failure_history</text></g><g class="n out" id="d-dn"><rect x="114.0" y="539.7" width="190.0" height="50.0" rx="7.0"/><use class="dico" href="#i-check" x="134.9" y="548.7" width="16" height="16"/><text class="t" x="219.0" y="560.7" text-anchor="middle">Leave the backlog</text><text class="sub" x="219.0" y="576.7" text-anchor="middle">indexed · updated</text></g><g class="n soft" id="d-s1"><rect x="434.0" y="288.6" width="330.0" height="50.0" rx="7.0"/><use class="dico" href="#i-gauge" x="479.8" y="297.6" width="16" height="16"/><text class="t" x="609.0" y="309.6" text-anchor="middle">1 · size check</text><text class="sub" x="609.0" y="325.6" text-anchor="middle">free memory vs. peak bytes/pixel</text></g><g class="n soft" id="d-s2"><rect x="424.2" y="347.5" width="349.5" height="50.0" rx="7.0"/><use class="dico" href="#i-image" x="436.2" y="356.5" width="16" height="16"/><text class="t" x="609.0" y="368.5" text-anchor="middle">2 · preprocess</text><text class="sub" x="609.0" y="384.5" text-anchor="middle">EXIF turn · flatten alpha · ≤ edge · JPEG q85</text></g><g class="n soft" id="d-s3"><rect x="434.0" y="406.4" width="330.0" height="50.0" rx="7.0"/><use class="dico" href="#i-tag" x="486.5" y="415.4" width="16" height="16"/><text class="t" x="609.0" y="427.4" text-anchor="middle">3 · features</text><text class="sub" x="609.0" y="443.4" text-anchor="middle">orientation · dominant colours</text></g><g class="n soft" id="d-s4"><rect x="434.0" y="465.3" width="330.0" height="50.0" rx="7.0"/><use class="dico" href="#i-scan-text" x="493.2" y="474.3" width="16" height="16"/><text class="t" x="609.0" y="486.3" text-anchor="middle">4 · OCR</text><text class="sub" x="609.0" y="502.3" text-anchor="middle">whole → tiles → fresh engine</text></g><g class="n soft" id="d-s5"><rect x="434.0" y="524.2" width="330.0" height="50.0" rx="7.0"/><use class="dico" href="#i-eye" x="466.4" y="533.2" width="16" height="16"/><text class="t" x="609.0" y="545.2" text-anchor="middle">5 · vision model</text><text class="sub" x="609.0" y="561.2" text-anchor="middle">JSON schema · temp 0 · retry ladders</text></g><text class="elbl" x="209.0" y="206.0" text-anchor="middle">no</text><text class="elbl" x="367.9" y="175.0" text-anchor="middle">yes</text><text class="elbl" x="209.0" y="274.3" text-anchor="middle">no</text><text class="elbl" x="407.0" y="237.0" text-anchor="middle">yes</text></svg></div>
+    <figcaption><b>Fig. 5</b><span><code>index_image()</code> on the left; <code>analyse_image()</code> expanded on the right.</span></figcaption>
+  </figure>
+
+  <h3 id="analysis">What analysis does, in order</h3>
+  <p>The quick steps that need no model come first, so a failure never wastes a model call.</p>
+  <ol class="steps">
+    <li><h4>Size check against free memory</h4><p>Reads the header only. Peak bytes per pixel depend on mode and EXIF rotation (RGB 5, rotated 9, RGBA 9, grey/palette 6…). If the image would need more than 50% of the memory free <em>right now</em>, loaded models are unloaded and it's checked again, then once more at 75%.</p></li>
+    <li><h4>Preprocess for the model</h4><p>Apply EXIF rotation, flatten transparency onto <strong>white</strong> (dropping alpha would leave black, hiding dark logos), downscale so the long edge ≤ the calibrated edge, encode JPEG quality 85.</p></li>
+    <li><h4>Facts from pixels</h4><p>Orientation (landscape / portrait / square, ±5%) and up to five dominant colour names from a 160×160 median-cut palette. Cheaper and more reliable than asking a small model.</p></li>
+    <li><h4>OCR on the original</h4><p>RapidOCR runs on the <em>full-size</em> file, since the model only sees a downscale that loses small text. Pictures larger than the engine reads unshrunk are cut into tiles (half the engine's max side, 10% overlap, EXIF orientation undone per tile). Blocks under 0.6 confidence are dropped. Finding no text is not a failure.</p></li>
+    <li><h4>Ask the vision model</h4><p>System prompt + “Analyze this image.” + the JPEG, with the JSON schema as Ollama's <code>format</code>, <code>temperature 0</code>, <code>seed 0</code>, output cap 2200. The reply is validated again in Python (valid JSON, an object, required fields, types, not all-empty). Retry ladders are in <a href="#failures">Failure handling</a>.</p></li>
+  </ol>
+  <p>Pictures Pillow can't open (usually a codec gap) get a second chance: macOS' <code>sips</code> or Windows' built-in imaging stack (via PowerShell) converts them to a temporary lossless PNG, deleted as soon as analysis ends. Linux has no such tool, so there the file is reported as unsupported.</p>
+
+  <h3 id="prompt">The prompt and the reply schema</h3>
+  <div class="cols wide">
+<pre><code><span class="c"># prompts/analysis_prompt.txt</span>
+Analyze this image for a search index and fill
+the fields. Only report what is clearly visible;
+use an empty list when something is not visible.
+- short_description: under 10 words.
+- scene: 3 to 4 sentences on the overall scene,
+  the setting and the composition. Name any famous
+  landmark or monument you recognise.
+- objects_and_layout: 3 to 5 sentences naming every
+  visible object and where it is (left, right,
+  center, foreground, background).
+- people_details: 2 to 4 sentences: the exact number
+  of people, their clothing, actions and expressions.
+  If none, say so.
+- colors_light_mood: 2 to 3 sentences on the main
+  colors, lighting, weather, time-of-day cues and
+  the mood.
+- tags: 8 to 10 different short descriptive tags.
+Do not transcribe signs or other text; that is
+read separately.</code></pre>
+<pre><code><span class="c"># prompts/analysis_schema.json (shape)</span>
+{
+  "type": "object",
+  "properties": {
+    "short_description": string,
+    "scene": string,
+    "objects_and_layout": string,
+    "people_details": string,
+    "colors_light_mood": string,
+    "tags": [string]
+  },
+  "required": [all six]
+}</code></pre>
+  </div>
+  <div class="callout why"><div class="tt"><svg class="ico" aria-hidden="true"><use href="#i-scale"/></svg>Why the model must not read text</div><p>OCR is better at it and runs at full resolution. Keeping the roles separate means each is judged and retried on its own. The fields live <em>only</em> in the prompt and schema files; no Python code names them except the summary field.</p></div>
+
+  <h3 id="search-text">The text that gets embedded</h3>
+  <p><code>build_search_text()</code> turns a reply plus OCR text into one document, working from whatever fields the reply has: string fields become the description (whitespace-normalised), the summary's first sentence follows if it adds anything, each list field gets its own bullet section, and OCR lines come last. Duplicates are removed case-insensitively. A text too long for the embedding model is split in half at a line break (or a space), recursively, and the vectors are averaged weighted by length. Nothing is truncated.</p>
+<pre><code>A red sports car is parked on a wet street at night. Neon signs reflect on the
+asphalt. … People: none visible. Deep red and black, rain, evening mood.
+Red sports car on a wet city street at night
+
+Tags:
+- red car
+- night
+- wet street
+- neon
+
+Visible text:
+OPEN 24 HOURS
+CAFE LUNA</code></pre>
+  <p>The text is versioned (<code>SEARCH_TEXT_VERSION</code>) and stored with each record. Changing how it's built makes older records recognisably stale.</p>
+
+  <h3 id="saving">Saving, and what “indexed” means</h3>
+  <p>Everything for one picture (the <code>image_data</code> row, its <code>text_embeddings</code> row, the <code>failure_history</code> of any retries) is written in a single transaction. That commit is the only moment a picture counts as indexed; afterwards its <code>backlog</code> row is deleted. A crash between the two simply makes the next scan see it as unchanged and skip it.</p>
+  <ul>
+    <li><code>image_data.vlm_metadata_json</code> keeps the model's reply exactly as written, the OCR blocks, and the pixel features, so the schema can evolve without migrations.</li>
+    <li>An edited picture keeps its <em>old</em> record until the new one is ready, so search keeps working during re-indexing.</li>
+  </ul>
+
+  <h3 id="loop">The run loop</h3>
+  <p>Before the first image: requeue parked files whose model/prompt changed, requeue permission-denied files, load OCR (fail now rather than store images without their text), load the vision and embedding models (only the vision model if they don't fit together). During the run each image shows a live two-line progress display. After it, the vision model is unloaded (searching doesn't need it), failures are listed, and, interactively, indexing is followed by a re-scan to catch what changed meanwhile; if more is pending a menu waits 60 seconds, then runs the backlog again by itself.</p>
+</section>
+
+<!-- ====================================================== SEARCH -->
+<section id="search">
+  <div class="eyebrow"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg><span class="no">07</span><span>Flow · Search</span></div>
+  <h2>Two questions, one ranking.</h2>
+  <p>People describe what they remember, not what a model wrote. The gap between “that photo of the beach at sunset with my dog” and a stored paragraph is bridged by embedding the query <em>two ways</em> and averaging.</p>
+  <figure>
+    <div class="canvas"><svg class="diagram" viewBox="0 0 955 388" width="955" role="img" aria-label="Search pipeline: embed the query and a hypothetical description, compare with stored vectors, rank, dedupe" xmlns="http://www.w3.org/2000/svg"><path class="e" d="M169.5 173.9 L326.5 173.9 L326.5 148.2" marker-end="url(#arr)"/><path class="e" d="M169.5 173.9 L326.5 173.9 L326.5 199.6" marker-end="url(#arr)"/><path class="e" d="M411.5 123.2 L586.2 123.2 L586.2 173.9 L653.2 173.9" marker-end="url(#arr)"/><path class="e" d="M642.0 224.6 L586.2 224.6 L586.2 173.9 L653.2 173.9" marker-end="url(#arr)"/><path class="e" d="M426.5 224.6 L492.0 224.6" marker-end="url(#arr)"/><path class="e dash" d="M326.5 249.6 L326.5 289.3" marker-end="url(#arr)"/><path class="e dash" d="M798.2 85.8 L798.2 148.9" marker-end="url(#arr)"/><path class="e" d="M798.2 198.9 L798.2 238.6" marker-end="url(#arr)"/><path class="e" d="M798.2 288.6 L798.2 324.4" marker-end="url(#arr)"/><g class="n " id="d-q"><rect x="39.5" y="148.9" width="130.0" height="50.0" rx="7.0"/><use class="dico" href="#i-search" x="56.0" y="157.9" width="16" height="16"/><text class="t" x="114.5" y="169.9" text-anchor="middle">your query</text><text class="sub" x="114.5" y="185.9" text-anchor="middle">free text</text></g><g class="n " id="d-e1"><rect x="241.5" y="98.2" width="170.0" height="50.0" rx="7.0"/><use class="dico" href="#i-binary" x="263.4" y="107.2" width="16" height="16"/><text class="t" x="336.5" y="119.2" text-anchor="middle">embed as typed</text><text class="sub" x="336.5" y="135.2" text-anchor="middle">vector q₁</text></g><g class="n hi" id="d-hy"><rect x="226.5" y="199.6" width="200.0" height="50.0" rx="7.0"/><use class="dico" href="#i-sparkles" x="248.8" y="208.6" width="16" height="16"/><text class="t" x="336.5" y="220.6" text-anchor="middle">judge model · HyDE</text><text class="sub" x="336.5" y="236.6" text-anchor="middle">ideal description</text></g><g class="n " id="d-e2"><rect x="492.0" y="199.6" width="150.0" height="50.0" rx="7.0"/><use class="dico" href="#i-binary" x="518.5" y="208.6" width="16" height="16"/><text class="t" x="577.0" y="220.6" text-anchor="middle">embed that</text><text class="sub" x="577.0" y="236.6" text-anchor="middle">vector q₂</text></g><g class="n dash" id="d-fb"><rect x="226.5" y="289.3" width="200.0" height="50.0" rx="7.0"/><text class="t" x="326.5" y="310.3" text-anchor="middle">if HyDE fails: log it,</text><text class="sub" x="326.5" y="326.3" text-anchor="middle">search with q₁ alone</text></g><g class="n dash" id="d-db"><rect x="713.2" y="35.8" width="170.0" height="50.0" rx="7.0"/><use class="dico" href="#i-database" x="731.5" y="44.8" width="16" height="16"/><text class="t" x="808.2" y="56.8" text-anchor="middle">text_embeddings</text><text class="sub" x="808.2" y="72.8" text-anchor="middle">float32 blobs</text></g><g class="n hi" id="d-cs"><rect x="653.2" y="148.9" width="290.0" height="50.0" rx="7.0"/><use class="dico" href="#i-gauge" x="682.4" y="157.9" width="16" height="16"/><text class="t" x="808.2" y="169.9" text-anchor="middle">cosine vs. every vector</text><text class="sub" x="808.2" y="185.9" text-anchor="middle">batches of 1000 · keep best 103</text></g><g class="n " id="d-fl"><rect x="663.2" y="238.6" width="270.0" height="50.0" rx="7.0"/><use class="dico" href="#i-layers" x="689.1" y="247.6" width="16" height="16"/><text class="t" x="808.2" y="259.6" text-anchor="middle">drop missing files</text><text class="sub" x="808.2" y="275.6" text-anchor="middle">collapse copies by pixel hash</text></g><g class="n out" id="d-tp"><rect x="663.2" y="324.4" width="270.0" height="50.0" rx="7.0"/><use class="dico" href="#i-image" x="685.8" y="333.4" width="16" height="16"/><text class="t" x="808.2" y="345.4" text-anchor="middle">top 3 results</text><text class="sub" x="808.2" y="361.4" text-anchor="middle">summary · date · camera · path</text></g><text class="elbl" x="820.2" y="121.3" text-anchor="middle">read</text><text class="elbl" x="878.2" y="222.8" text-anchor="middle">score = mean(q₁, q₂)</text></svg></div>
+    <figcaption><b>Fig. 6</b><span>The search pipeline. Dashed boxes are optional or external.</span></figcaption>
+  </figure>
+
+  <h3 id="hyde">HyDE: asking for the answer first</h3>
+  <p>The judge model gets <code>query_prompt.txt</code> and returns a structured object (<code>QueryUnderstanding</code>, a Pydantic model sent as the JSON schema):</p>
+  <div class="tw"><table>
+    <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td><code>normalized_query</code></td><td>Typos fixed, abbreviations expanded, otherwise unchanged.</td></tr>
+      <tr><td><code>required_details</code></td><td>Every concrete, checkable requirement the user stated. Never invented.</td></tr>
+      <tr><td><code>hypothetical_description</code></td><td>A description of a photo that perfectly matches, in the style a vision model would write. <strong>This</strong> is what is embedded.</td></tr>
+    </tbody>
+  </table></div>
+  <p>Only <code>hypothetical_description</code> is used for ranking today; the model's reply is capped at 600 tokens so a runaway reply can't hang every search.</p>
+
+  <h3 id="ranking">Ranking without loading the whole index</h3>
+  <ol class="steps">
+    <li><h4>Embed</h4><p><code>q₁</code> = the query as typed; <code>q₂</code> = the hypothetical description. If anything about the second fails, it is logged (<code>stage: query_understanding</code>), you're told, and the search continues with <code>q₁</code> alone.</p></li>
+    <li><h4>Stream the vectors</h4><p>Stored embeddings are read 1000 rows at a time as little-endian float32, normalised, and multiplied against both queries. Only the best 103 survive each batch (<code>np.argpartition</code>), so memory is roughly <code>1000 × dim × 4</code> bytes whether you've indexed 100 pictures or 100,000.</p></li>
+    <li><h4>Score</h4><p>An image's score is the <em>mean</em> of its cosine similarities. There is deliberately no cut-off: you always get the closest three, however weak.</p></li>
+    <li><h4>Tidy</h4><p>Files that no longer exist are skipped (up to 100, then it stops looking and says so). Identical copies collapse into one result at the place of the closest copy, with <code>Same picture also at:</code> lines.</p></li>
+  </ol>
+
+  <h3 id="session">Interactive sessions</h3>
+  <p><code>imagent search</code> without a query starts Ollama once, loads the judge and embedding models once, and loops until you type <code>exit</code>, so each later search starts immediately. With nothing indexed it says so <em>before</em> loading any model, then offers to add or scan.</p>
+</section>
+
+<!-- ====================================================== FAILURES -->
+<section id="failures">
+  <div class="eyebrow"><svg class="ico" aria-hidden="true"><use href="#i-alert"/></svg><span class="no">08</span><span>Reliability · Failure handling</span></div>
+  <h2>Every kind of trouble has its own ladder.</h2>
+  <p>Indexing thousands of pictures through local models means things <em>will</em> go wrong: a damaged JPEG, a model that rambles, Ollama running out of memory at 3 a.m., an unplugged drive. The guiding rule: <strong>each layer retries only what it understands, then raises one typed failure</strong>; the loop above it never has to guess what to do with a file.</p>
+
+  <figure>
+    <div class="canvas"><svg class="diagram" viewBox="0 0 880 470" width="880" role="img" aria-label="Four nested layers of failure handling: request, image, backlog, run" xmlns="http://www.w3.org/2000/svg"><rect class="ring in" x="10" y="10" width="860" height="450" rx="12"/><text class="col-h" x="28" y="34">4 · THE RUN</text><text class="lbl" x="124.9" y="34">imagent scan</text><text class="er-r" x="28" y="56">stops itself (rest stays queued) when:</text><text class="er-r" x="28" y="73">· 3 images in a row fail for a reason that is not theirs</text><text class="er-r" x="28" y="90">· 3 file-system errors in a row (drive gone? attempts refunded)</text><text class="er-r" x="28" y="107">· ≥ 50% of the last 10 analyses needed a re-ask (model or prompt)</text><text class="er-r" x="28" y="124">· database error · Ctrl+C · embedding size changed</text><rect class="ring" x="40" y="150" width="800" height="295" rx="12"/><text class="col-h" x="58" y="174">3 · THE BACKLOG</text><text class="lbl" x="186.5" y="174">across runs</text><text class="er-r" x="58" y="196">a file that fails 3 times waits until it changes;</text><text class="er-r" x="58" y="213">a file whose every step was tried is parked with the reason</text><text class="er-r" x="58" y="230">and the record of what was tried (failure_history)</text><rect class="ring in" x="70" y="240" width="740" height="190" rx="12"/><text class="col-h" x="88" y="264">2 · THE IMAGE</text><text class="lbl" x="200.7" y="264">index_with_tries</text><text class="er-r" x="88" y="286">up to 3 tries when the fault is Ollama’s or the machine’s;</text><text class="er-r" x="88" y="303">then an offer: retry with lower settings (longer wait,</text><text class="er-r" x="88" y="320">model paged from disk, smaller picture)</text><rect class="ring" x="100" y="335" width="680" height="85" rx="12"/><text class="col-h" x="118" y="359">1 · THE REQUEST</text><text class="lbl" x="246.5" y="359">send_request / ladders</text><text class="er-r" x="118" y="381">wait longer · restart Ollama · free memory · different sampling · problems sent back · bigger cap</text></svg></div>
+    <figcaption><b>Fig. 7</b><span>Defence in depth: four nested layers. Inner layers retry; outer layers decide when to give up.</span></figcaption>
+  </figure>
+
+  <h3 id="failure-model">The failure model</h3>
+  <p>Everything that can stop one image is an <code>IndexingFailure</code> (<code>pipeline/failure.py</code>) carrying five flags. The indexing loop reads only the flags.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Flag</th><th>Meaning</th><th>Effect in the loop</th></tr></thead>
+    <tbody>
+      <tr><td><code>park</code></td><td>Every step for this kind of trouble was tried; another identical try would be pointless.</td><td><code>True</code>: row set aside (<code>status = 'parked'</code>) with the reason and the record of what was tried. <code>False</code>: stays queued, attempt not used.</td></tr>
+      <tr><td><code>retry_when</code></td><td>What would make another try worthwhile.</td><td><code>file_changed</code> · <code>model_changed</code> · <code>on_request</code></td></tr>
+      <tr><td><code>service</code></td><td>The fault is Ollama's or the machine's, not the file's.</td><td>Counts toward “3 in a row” run stop; image is tried up to 3× first.</td></tr>
+      <tr><td><code>model_trouble</code></td><td>The model's <em>reply</em> was the problem.</td><td>Counts toward the retry-rate run stop.</td></tr>
+      <tr><td><code>report</code></td><td>Tell the user this file could not be indexed, and why.</td><td>Sets <code>park_kind</code> so it appears in <code>imagent failed</code>.</td></tr>
+    </tbody>
+  </table></div>
+  <p>Only an <code>error_id</code> and its parameters are stored (e.g. <code>picture_too_large</code> + <code>{megapixels: 48}</code>), never the wording. Messages live in <code>pipeline/error_messages.py</code> and can be reworded without touching stored data; a copy is synced into the <code>error_messages</code> table each time the database opens, so the DB can be queried on its own.</p>
+
+  <h3 id="kinds">What happens to each kind of failure</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Kind</th><th>Trigger</th><th>What is tried</th><th>Outcome</th></tr></thead>
+    <tbody>
+      <tr><td><code>cut_off</code></td><td>Reply ended at the output cap (<code>done_reason = length</code>, or tokens ≥ cap).</td><td>① retry once, same cap, <code>temperature 0.4</code>, <code>repeat_penalty 1.15</code>, new seed (breaks a loop). ② raise the cap ×1.5, up to 3×, never beyond context room left after the prompt.</td><td><span class="tag solid">parked</span> <code>reply_cut_off</code> · retry when <code>model_changed</code></td></tr>
+      <tr><td><code>invalid_reply</code></td><td>Complete reply that isn't JSON, isn't an object, lacks a field, has a wrong type, or is empty.</td><td>The exact problems are sent back as a follow-up turn; asked for one valid object. Once.</td><td><span class="tag solid">parked</span> <code>reply_invalid</code> · <code>model_changed</code></td></tr>
+      <tr><td><code>timeout</code></td><td><code>httpx.ReadTimeout</code></td><td>Ask again with a ×2 longer wait, up to twice (T → 2T → 4T).</td><td><span class="tag">queued</span> <code>model_timeout</code> · service</td></tr>
+      <tr><td><code>server_crash</code></td><td>Connection broke, or status 500.</td><td>If Ollama is local and down, start it again; ask again. Once.</td><td><span class="tag">queued</span> <code>model_stopped</code> · service</td></tr>
+      <tr><td><code>out_of_memory</code></td><td>500 mentioning “memory” or “compute error” (what GPU OOM looks like).</td><td>Unload every other model, wait 5 s, ask again. Once.</td><td><span class="tag">queued</span> <code>model_out_of_memory</code> · service</td></tr>
+      <tr><td><code>unreadable</code></td><td>Truncated or corrupt picture.</td><td>Nothing helps. If the file's mtime changed after the scan it is treated as <em>still being written</em> instead.</td><td><span class="tag solid">parked</span> <code>damaged_picture</code> · <code>file_changed</code></td></tr>
+      <tr><td><code>unsupported</code></td><td>No decoder for the format.</td><td>Convert to a temporary PNG with the OS tool (macOS, Windows).</td><td><span class="tag solid">parked</span> <code>unsupported_format</code> · <code>on_request</code></td></tr>
+      <tr><td><code>too_large</code></td><td>Needs more than the allowed share of free memory.</td><td>Unload models and wait; re-check; one last check at 75% of free memory.</td><td><span class="tag">queued</span> <code>picture_too_large</code> · no attempt used</td></tr>
+      <tr><td><code>no_permission</code></td><td><code>PermissionError</code></td><td>Nothing. Allowing the read doesn't change the file, so every run requeues these.</td><td><span class="tag solid">parked</span> <code>no_permission</code> · <code>on_request</code></td></tr>
+      <tr><td><code>not_downloaded</code></td><td>Cloud placeholder evicted since the scan.</td><td>Nothing; reading would download it.</td><td><span class="tag">queued</span> <code>not_downloaded</code> · no attempt used</td></tr>
+      <tr><td><code>busy</code></td><td>File changed while it was being analysed.</td><td>Checked after analysis, so the stored analysis can never belong to other pixels.</td><td><span class="tag dash">queued</span> not reported · no attempt used</td></tr>
+      <tr><td><code>ocr_failed</code></td><td>Text reading failed.</td><td>Whole image → tiles → tiles with a freshly loaded engine. Never stored without its text.</td><td><span class="tag solid">parked</span> <code>text_unreadable</code> · service</td></tr>
+      <tr><td><code>unexpected</code></td><td>Anything not foreseen.</td><td>Classified: cannot reach Ollama / model missing → not the file's fault; other Ollama trouble → counts and is service; else counts.</td><td>queued; <code>attempts + 1</code> (max 3)</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="ladders">The model-reply ladders</h3>
+  <figure>
+    <div class="canvas"><svg class="diagram" viewBox="0 0 1109 456" width="1109" role="img" aria-label="What happens when the vision model&#x27;s reply is bad or missing" xmlns="http://www.w3.org/2000/svg"><path class="e" d="M223.1 224.0 L231.0 224.0" marker-end="url(#arr)"/><path class="e" d="M312.0 205.0 L312.0 80.5 L387.0 80.5" marker-end="url(#arr)"/><path class="e" d="M393.0 224.0 L409.0 224.0 L409.0 154.0 L394.5 154.0" marker-end="url(#arr)"/><path class="e" d="M393.0 224.0 L409.0 224.0 L409.0 224.0 L394.5 224.0" marker-end="url(#arr)"/><path class="e" d="M393.0 224.0 L409.0 224.0 L409.0 297.5 L394.5 297.5" marker-end="url(#arr)"/><path class="e" d="M393.0 224.0 L409.0 224.0 L409.0 357.0 L394.5 357.0" marker-end="url(#arr)"/><path class="e" d="M393.0 224.0 L409.0 224.0 L409.0 416.5 L394.5 416.5" marker-end="url(#arr)"/><path class="e" d="M629.5 154.0 L664.5 154.0" marker-end="url(#arr)"/><path class="e" d="M899.5 154.0 L967.0 154.0" marker-end="url(#arr)"/><path class="e" d="M629.5 224.0 L967.0 224.0" marker-end="url(#arr)"/><path class="e" d="M629.5 297.5 L752.0 297.5 L752.0 357.0 L794.5 357.0" marker-end="url(#arr)"/><path class="e" d="M629.5 416.5 L752.0 416.5 L752.0 357.0 L794.5 357.0" marker-end="url(#arr)"/><path class="e" d="M629.5 357.0 L794.5 357.0" marker-end="url(#arr)"/><g class="n hi" id="d-rq"><rect x="0.9" y="199.0" width="222.2" height="50.0" rx="7.0"/><use class="dico" href="#i-eye" x="12.9" y="208.0" width="16" height="16"/><text class="t" x="122.0" y="220.0" text-anchor="middle">ask the model</text><text class="sub" x="122.0" y="236.0" text-anchor="middle">schema · temp 0 · cap 2200</text></g><g class="n dec" id="d-dc"><rect x="231.0" y="205.0" width="162.0" height="38.0" rx="19.0"/><text class="t" x="312.0" y="228.0" text-anchor="middle">what came back?</text></g><g class="n out" id="d-ok"><rect x="387.0" y="55.5" width="250.0" height="50.0" rx="7.0"/><text class="t" x="512.0" y="76.5" text-anchor="middle">valid reply</text><text class="sub" x="512.0" y="92.5" text-anchor="middle">fits the schema → stored as-is</text></g><g class="n soft" id="d-a1"><rect x="394.5" y="129.0" width="235.0" height="50.0" rx="7.0"/><text class="t" x="512.0" y="150.0" text-anchor="middle">cut off → retry once</text><text class="sub" x="512.0" y="166.0" text-anchor="middle">temp .4 · repeat 1.15 · seed+1</text></g><g class="n soft" id="d-a2"><rect x="664.5" y="129.0" width="235.0" height="50.0" rx="7.0"/><text class="t" x="782.0" y="150.0" text-anchor="middle">still cut off → raise cap</text><text class="sub" x="782.0" y="166.0" text-anchor="middle">×1.5, ≤ 3 times, within ctx</text></g><g class="n stop" id="d-a3"><rect x="967.0" y="129.0" width="130.0" height="50.0" rx="7.0"/><text class="t" x="1032.0" y="150.0" text-anchor="middle">parked</text><text class="sub" x="1032.0" y="166.0" text-anchor="middle">reply_cut_off</text></g><g class="n soft" id="d-b1"><rect x="394.5" y="199.0" width="235.0" height="50.0" rx="7.0"/><text class="t" x="512.0" y="220.0" text-anchor="middle">bad JSON → tell it why</text><text class="sub" x="512.0" y="236.0" text-anchor="middle">ask for a valid reply · 1×</text></g><g class="n stop" id="d-b3"><rect x="967.0" y="199.0" width="130.0" height="50.0" rx="7.0"/><text class="t" x="1032.0" y="220.0" text-anchor="middle">parked</text><text class="sub" x="1032.0" y="236.0" text-anchor="middle">reply_invalid</text></g><g class="n soft" id="d-t1"><rect x="394.5" y="272.5" width="235.0" height="50.0" rx="7.0"/><text class="t" x="512.0" y="293.5" text-anchor="middle">no reply → wait ×2</text><text class="sub" x="512.0" y="309.5" text-anchor="middle">up to 2 raises</text></g><g class="n soft" id="d-t2"><rect x="394.5" y="332.0" width="235.0" height="50.0" rx="7.0"/><text class="t" x="512.0" y="353.0" text-anchor="middle">500 / crash → restart</text><text class="sub" x="512.0" y="369.0" text-anchor="middle">start Ollama · ask again 1×</text></g><g class="n soft" id="d-t3"><rect x="394.5" y="391.5" width="235.0" height="50.0" rx="7.0"/><text class="t" x="512.0" y="412.5" text-anchor="middle">out of memory → free</text><text class="sub" x="512.0" y="428.5" text-anchor="middle">unload others · wait 5 s · 1×</text></g><g class="n stop" id="d-sv"><rect x="794.5" y="332.0" width="215.0" height="50.0" rx="7.0"/><text class="t" x="902.0" y="353.0" text-anchor="middle">service failure</text><text class="sub" x="902.0" y="369.0" text-anchor="middle">queued · attempt not used</text></g><text class="elbl" x="330.0" y="129.2" text-anchor="middle">valid</text><text class="elbl" x="712.0" y="349.0" text-anchor="middle">again fails</text><text class="lbl" x="394.0" y="124.5" text-anchor="start"></text></svg></div>
+    <figcaption><b>Fig. 8</b><span><code>_request_analysis()</code> and <code>send_request()</code>. Setup's calibration uses the very same code, so a model is only accepted if it survives the ladders it will face.</span></figcaption>
+    <div class="legend"><span><i class="out"></i>success</span><span><i class="dash"></i>failure outcome</span></div>
+  </figure>
+  <div class="callout why"><div class="tt"><svg class="ico" aria-hidden="true"><use href="#i-undo"/></svg>Why “cut off” is retried with different sampling first</div><p>A reply that hit the cap is either a degenerate loop or an answer that's simply long. They're told apart by what works: new sampling ends a loop at the cost of one retry; raising the cap finishes a long answer with the <em>same</em> answer. Nothing is ever told to “be shorter”, which would change results.</p></div>
+
+  <h3 id="backlog-lifecycle">The backlog lifecycle</h3>
+  <figure>
+    <div class="canvas"><svg class="diagram" viewBox="0 0 921 403" width="921" role="img" aria-label="Lifecycle of a file in the backlog table" xmlns="http://www.w3.org/2000/svg"><path class="e" d="M229.0 160.0 L349.0 160.0" marker-end="url(#arr)"/><path class="e" d="M519.0 160.0 L782.0 160.0 L782.0 93.0" marker-end="url(#arr)"/><path class="e dash" d="M519.0 175.0 L782.0 175.0 L782.0 240.8" marker-end="url(#arr)"/><path class="e" d="M400.0 185.0 L396.0 309.8" marker-end="url(#arr)"/><path class="e dash" d="M472.0 309.8 L468.0 185.0" marker-end="url(#arr)"/><path class="e dash" d="M529.0 334.8 L782.0 334.8 L782.0 290.8" marker-end="url(#arr)"/><g class="n " id="d-new"><rect x="39.0" y="135.0" width="190.0" height="50.0" rx="7.0"/><use class="dico" href="#i-folder-plus" x="56.3" y="144.0" width="16" height="16"/><text class="t" x="144.0" y="156.0" text-anchor="middle">scan queues a file</text><text class="sub" x="144.0" y="172.0" text-anchor="middle">new or changed</text></g><g class="n hi" id="d-q"><rect x="349.0" y="135.0" width="170.0" height="50.0" rx="7.0"/><use class="dico" href="#i-list" x="381.8" y="144.0" width="16" height="16"/><text class="t" x="444.0" y="156.0" text-anchor="middle">queued</text><text class="sub" x="444.0" y="172.0" text-anchor="middle">attempts &lt; 3</text></g><g class="n out" id="d-done"><rect x="667.0" y="43.0" width="230.0" height="50.0" rx="7.0"/><use class="dico" href="#i-check" x="689.6" y="52.0" width="16" height="16"/><text class="t" x="792.0" y="64.0" text-anchor="middle">leaves the backlog</text><text class="sub" x="792.0" y="80.0" text-anchor="middle">indexed · skipped · gone</text></g><g class="n dash" id="d-fl"><rect x="657.0" y="240.8" width="250.0" height="50.0" rx="7.0"/><use class="dico" href="#i-alert" x="675.1" y="249.8" width="16" height="16"/><text class="t" x="792.0" y="261.8" text-anchor="middle">listed by `imagent failed`</text><text class="sub" x="792.0" y="277.8" text-anchor="middle">parked, or attempts ≥ 3</text></g><g class="n stop" id="d-pk"><rect x="339.0" y="309.8" width="190.0" height="50.0" rx="7.0"/><use class="dico" href="#i-pause" x="355.0" y="318.8" width="16" height="16"/><text class="t" x="444.0" y="330.8" text-anchor="middle">parked</text><text class="sub" x="444.0" y="346.8" text-anchor="middle">every step was tried</text></g><text class="elbl" x="618.0" y="162.0" text-anchor="middle">success</text><text class="lbl" x="338.0" y="247.4" text-anchor="end">park</text><text class="lbl" x="434.0" y="380.8" text-anchor="middle">back to queued: file changed · model or prompt changed · on request</text><text class="lbl b" x="54.0" y="338.8" text-anchor="start">park_kind</text><text class="lbl" x="54.0" y="356.8" text-anchor="start">model_changed · file_changed · on_request</text></svg></div>
+    <figcaption><b>Fig. 9</b><span>Life of a <code>backlog</code> row. A file that changes on disk gets a clean slate.</span></figcaption>
+  </figure>
+  <p><code>upsert_backlog</code> compares the stored <code>modified_at</code> with what the scan saw; if different, attempts, status, park reason and error are all reset. Parked files whose <code>retry_when</code> is <code>model_changed</code> are requeued when the stored <code>park_versions</code> (vision digest, prompt hash, schema hash) no longer match the current ones: the same file may well succeed with a better model.</p>
+
+  <h3 id="run-stops">When the whole run stops</h3>
+  <p>Some failures say something is wrong for <em>every</em> image. The run then stops, leaves everything unprocessed in the queue, and exits non-zero.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Condition</th><th>Why it stops</th><th>What's preserved</th></tr></thead>
+    <tbody>
+      <tr><td>3 images in a row failed with <code>service</code> trouble</td><td>Ollama is down, out of memory, or the OCR models are broken.</td><td>Failed files stay queued; attempts not used.</td></tr>
+      <tr><td>3 file-system errors in a row</td><td>A drive vanished or became unreadable.</td><td>Attempts are <em>refunded</em>: not these files' fault.</td></tr>
+      <tr><td>≥ 50% of the last 10 analyses needed a re-ask</td><td>The model or prompt is the problem, not the files.</td><td>Nothing held against the images.</td></tr>
+      <tr><td>Database error (full disk, read-only, locked, corrupt)</td><td>Nothing more can be saved.</td><td>Finished images are saved; message says exactly what to do.</td></tr>
+      <tr><td>Embedding size ≠ size measured at setup (<code>RunStopped</code>)</td><td>The model changed; no image can be indexed with it.</td><td>Everything stays queued.</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>C</kbd> / <code>SIGTERM</code> / <code>SIGHUP</code></td><td>You asked.</td><td>Normal exit path: <code>finally</code> blocks run, Ollama started by Imagent is stopped.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="lower-settings">Trying again with lower settings</h3>
+  <p>When images failed because of the <em>computer</em> (timeout, crash, out of memory), the run ends by listing them and asking, defaulting to <strong>no</strong>, whether to retry with gentler settings. The change applies to that one image, for that one try, through a context manager that restores your usual settings afterward.</p>
+  <div class="grid g2">
+    <div class="card"><svg class="ico big" aria-hidden="true"><use href="#i-clock"/></svg><h4>After a timeout</h4><p>Start waiting where the failed tries stopped (<code>T × 4</code>), then ask for smaller pictures.</p></div>
+    <div class="card"><svg class="ico big" aria-hidden="true"><use href="#i-cpu"/></svg><h4>After a crash or out of memory</h4><p>Load the model paged in from disk (<code>use_mmap</code>), if it wasn't, then ask for smaller pictures.</p></div>
+  </div>
+  <p>Sizes step down ×0.75 from below the picture's own long side to 336 px. The context window stays as is: it already holds the largest picture. The prompt warns: <em>a picture read at a smaller size is described in less detail.</em></p>
+
+  <h3 id="records">What is recorded, and where</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Table</th><th>Holds</th><th>Retention</th></tr></thead>
+    <tbody>
+      <tr><td><code>backlog</code></td><td>Queue and current state of each file: attempts, status, park kind, <code>error_id</code> + params.</td><td>Until indexed or the file is gone.</td></tr>
+      <tr><td><code>failure_history</code></td><td>Every request whose reply had to be asked for again: step, exact options, <code>done_reason</code>, token counts, problems found, the <em>raw reply</em>. Plus a <code>resolved</code> row for the request that finally worked.</td><td>Never trimmed.</td></tr>
+      <tr><td><code>error_logs</code></td><td>Exceptions caught in pipeline, scan, search and query-understanding, with stack traces. <code>log_error</code> never raises.</td><td>Newest 1000.</td></tr>
+      <tr><td><code>error_messages</code></td><td>Copy of the wording per <code>error_id</code>.</td><td>Synced on open.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="search-failures">On the search side</h3>
+  <ul>
+    <li><strong>HyDE fails</strong> (model down, bad reply, wrong dimension): logged, you're told, search continues on the typed query alone.</li>
+    <li><strong>Embedding model unreachable or changed size:</strong> clear message; no results rather than wrong ones.</li>
+    <li><strong>Embedding too long for the model's context:</strong> split in half recursively and averaged, never truncated.</li>
+    <li><strong>Embedding runner fails (500):</strong> unload every model (which resets the failed runner), wait, ask once more.</li>
+    <li><strong>A match's file is gone:</strong> skipped; you're told how many closer matches were skipped (“is a drive disconnected?”) and to run a scan.</li>
+    <li><strong>Another model is loaded in Ollama:</strong> refuses to start rather than throttle the device.</li>
+  </ul>
+
+  <h3 id="infra">Infrastructure safety nets</h3>
+  <div class="grid g2">
+    <div class="card"><svg class="ico big" aria-hidden="true"><use href="#i-database"/></svg><h4>Database</h4><p>WAL mode, 30 s busy timeout, foreign keys on. Errors are translated into plain advice (busy, disk full, read-only, damaged). The data folder is <code>0700</code>, the file <code>0600</code> because it holds paths and GPS positions.</p></div>
+    <div class="card"><svg class="ico big" aria-hidden="true"><use href="#i-refresh"/></svg><h4>Migrations</h4><p><code>PRAGMA user_version</code> = 6. Upgrades run in a single <code>BEGIN IMMEDIATE</code> transaction, so two programs starting together can't both migrate and a crash leaves the old schema intact. A database from a <em>newer</em> Imagent is refused.</p></div>
+    <div class="card"><svg class="ico big" aria-hidden="true"><use href="#i-lock"/></svg><h4>Single instance</h4><p>Indexing, delete, forget and uninstall each hold an OS file lock. It is released the instant the process ends, however it ends. No stale locks, no PID files.</p></div>
+    <div class="card"><svg class="ico big" aria-hidden="true"><use href="#i-trash"/></svg><h4>Destructive commands</h4><p><code>delete</code> asks twice, <code>forget</code> twice, <code>uninstall</code> three times (with a typed code). Uninstall removes only what <code>install_record.json</code> lists: a model you had before Imagent is never touched.</p></div>
+  </div>
+
+  <h3 id="troubleshooting">Troubleshooting</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Message</th><th>What to do</th></tr></thead>
+    <tbody>
+      <tr><td><code>Imagent is not set up yet</code></td><td>Run <code>imagent setup</code>.</td></tr>
+      <tr><td><code>No indexed images found</code></td><td>Run <code>imagent add</code> with a folder first.</td></tr>
+      <tr><td><code>The … model … is not the same version</code></td><td>Models are locked. Put the original back (<code>imagent setup</code> restores it when it can), or uninstall and set up again, which clears the index.</td></tr>
+      <tr><td><code>… is on a network drive</code> / <code>external or removable drive</code></td><td>Copy the pictures to this computer's own disk.</td></tr>
+      <tr><td><code>Indexing is already running in another window</code></td><td>Wait for the other run to finish (or close it), then try again.</td></tr>
+      <tr><td><code>indexing stopped … not theirs</code></td><td>Check Ollama is running with enough free memory, then run <code>imagent scan</code>; the rest was left queued.</td></tr>
+      <tr><td>Pictures listed by <code>imagent failed</code></td><td>Each shows its reason. “Saving the picture again from a photo app, as a new file” gives a parked file a fresh try.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- ====================================================== DATA -->
+<section id="data">
+  <div class="eyebrow"><svg class="ico" aria-hidden="true"><use href="#i-database"/></svg><span class="no">09</span><span>Reliability · Data &amp; identity</span></div>
+  <h2>Eleven tables, one idea: pixels are identity.</h2>
+  <figure>
+    <div class="canvas"><svg class="diagram" viewBox="0 0 930 560" width="930" role="img" aria-label="Database tables and how they relate" xmlns="http://www.w3.org/2000/svg"><path class="e" d="M200 215 L246 215" marker-end="url(#arr)"/><text class="elbl" x="223" y="207" text-anchor="middle">1 ─ n</text><path class="e" d="M70 270 L70 330" marker-end="url(#arr)"/><text class="elbl" x="40" y="315" text-anchor="middle">1 ─ n</text><path class="e" d="M496 230 L530 230" marker-end="url(#arr)"/><text class="elbl" x="513" y="222" text-anchor="middle">1 ─ 1</text><path class="e" d="M461 370 L461 330 L640 330 L640 400" marker-end="url(#arr)"/><text class="elbl" x="560" y="322" text-anchor="middle">1 ─ n</text><path class="e dash" d="M496 170 L640 170 L840 170 L840 190" marker-end="url(#arr)"/><text class="elbl" x="640" y="162" text-anchor="middle">same pixel_hash on delete</text><path class="e dash" d="M210 440 L276 440" marker-end="url(#arr)"/><text class="elbl" x="243" y="430" text-anchor="middle">by path</text><text class="lbl" x="20" y="548">backlog.error_id resolves to wording in error_messages (joined by id, no foreign key)</text><g class="er" id="er-ms"><rect class="er-box one" x="10" y="10" width="216" height="130" rx="7"/><path class="er-head" d="M10 17 a7 7 0 0 1 7 -7 h202 a7 7 0 0 1 7 7 v16 h-216 z"/><text class="er-h" x="22" y="26">model_settings</text><text class="er-h" x="214" y="26" text-anchor="end" opacity=".6" font-size="10">1 row</text><text class="er-r" x="22" y="54"><tspan class="k">id</tspan><tspan class="mu"> =1</tspan></text><text class="er-r" x="22" y="69"><tspan class="">vlm_model</tspan><tspan class="mu"> judge_model</tspan></text><text class="er-r" x="22" y="84"><tspan class="">embedding_model</tspan></text><text class="er-r" x="22" y="99"><tspan class="k">_digest × 3</tspan></text><text class="er-r" x="22" y="114"><tspan class="">embedding_dim</tspan></text><text class="er-r" x="22" y="129"><tspan class="">locked_at</tspan></text></g><g class="er" id="er-ds"><rect class="er-box one" x="246" y="10" width="216" height="130" rx="7"/><path class="er-head" d="M246 17 a7 7 0 0 1 7 -7 h202 a7 7 0 0 1 7 7 v16 h-216 z"/><text class="er-h" x="258" y="26">device_settings</text><text class="er-h" x="450" y="26" text-anchor="end" opacity=".6" font-size="10">1 row</text><text class="er-r" x="258" y="54"><tspan class="k">id</tspan><tspan class="mu"> =1</tspan></text><text class="er-r" x="258" y="69"><tspan class="">num_ctx</tspan><tspan class="mu"> use_mmap</tspan></text><text class="er-r" x="258" y="84"><tspan class="">image_long_edge</tspan></text><text class="er-r" x="258" y="99"><tspan class="">timeout_seconds</tspan></text><text class="er-r" x="258" y="114"><tspan class="">one_model_at_a_time</tspan></text><text class="er-r" x="258" y="129"><tspan class="">measurements (json)</tspan></text></g><g class="er" id="er-ip"><rect class="er-box one" x="482" y="10" width="216" height="85" rx="7"/><path class="er-head" d="M482 17 a7 7 0 0 1 7 -7 h202 a7 7 0 0 1 7 7 v16 h-216 z"/><text class="er-h" x="494" y="26">index_preferences</text><text class="er-h" x="686" y="26" text-anchor="end" opacity=".6" font-size="10">1 row</text><text class="er-r" x="494" y="54"><tspan class="k">id</tspan><tspan class="mu"> =1</tspan></text><text class="er-r" x="494" y="69"><tspan class="">keep_deleted</tspan></text><text class="er-r" x="494" y="84"><tspan class="">search_detail</tspan><tspan class="mu"> short|full</tspan></text></g><g class="er" id="er-em"><rect class="er-box" x="718" y="10" width="172" height="70" rx="7"/><path class="er-head" d="M718 17 a7 7 0 0 1 7 -7 h158 a7 7 0 0 1 7 7 v16 h-172 z"/><text class="er-h" x="730" y="26">error_messages</text><text class="er-h" x="878" y="26" text-anchor="end" opacity=".6" font-size="10">lookup</text><text class="er-r" x="730" y="54"><tspan class="k">error_id</tspan></text><text class="er-r" x="730" y="69"><tspan class="">message</tspan></text></g><g class="er" id="er-sr"><rect class="er-box" x="10" y="170" width="190" height="100" rx="7"/><path class="er-head" d="M10 177 a7 7 0 0 1 7 -7 h176 a7 7 0 0 1 7 7 v16 h-190 z"/><text class="er-h" x="22" y="186">scan_roots</text><text class="er-r" x="22" y="214"><tspan class="k">root_id</tspan></text><text class="er-r" x="22" y="229"><tspan class="">path</tspan><tspan class="mu"> unique</tspan></text><text class="er-r" x="22" y="244"><tspan class="">added_at</tspan></text><text class="er-r" x="22" y="259"><tspan class="">last_scanned_at</tspan></text></g><g class="er" id="er-im"><rect class="er-box" x="246" y="150" width="250" height="220" rx="7"/><path class="er-head" d="M246 157 a7 7 0 0 1 7 -7 h236 a7 7 0 0 1 7 7 v16 h-250 z"/><text class="er-h" x="258" y="166">image_data</text><text class="er-r" x="258" y="194"><tspan class="k">file_id</tspan></text><text class="er-r" x="258" y="209"><tspan class="">root_id</tspan><tspan class="mu"> FK scan_roots</tspan></text><text class="er-r" x="258" y="224"><tspan class="">file_path</tspan><tspan class="mu"> unique</tspan></text><text class="er-r" x="258" y="239"><tspan class="">hash</tspan><tspan class="mu"> SHA-256 of bytes</tspan></text><text class="er-r" x="258" y="254"><tspan class="">pixel_hash</tspan><tspan class="mu"> SHA-256 of pixels</tspan></text><text class="er-r" x="258" y="269"><tspan class="">short_description</tspan><tspan class="mu"> description</tspan></text><text class="er-r" x="258" y="284"><tspan class="">vlm_metadata_json</tspan></text><text class="er-r" x="258" y="299"><tspan class="">width</tspan><tspan class="mu"> height · size · mime</tspan></text><text class="er-r" x="258" y="314"><tspan class="">taken_at</tspan><tspan class="mu"> camera_* · gps_*</tspan></text><text class="er-r" x="258" y="329"><tspan class="">vlm_digest</tspan><tspan class="mu"> prompt_hash</tspan></text><text class="er-r" x="258" y="344"><tspan class="">schema_hash</tspan><tspan class="mu"> ocr_version</tspan></text><text class="er-r" x="258" y="359"><tspan class="">search_text_version</tspan><tspan class="mu"> …</tspan></text></g><g class="er" id="er-te"><rect class="er-box" x="530" y="190" width="222" height="115" rx="7"/><path class="er-head" d="M530 197 a7 7 0 0 1 7 -7 h208 a7 7 0 0 1 7 7 v16 h-222 z"/><text class="er-h" x="542" y="206">text_embeddings</text><text class="er-r" x="542" y="234"><tspan class="k">file_id</tspan><tspan class="mu"> FK image_data</tspan></text><text class="er-r" x="542" y="249"><tspan class="">embedding</tspan><tspan class="mu"> float32 LE blob</tspan></text><text class="er-r" x="542" y="264"><tspan class="">embedding_model</tspan></text><text class="er-r" x="542" y="279"><tspan class="">embedding_digest</tspan></text><text class="er-r" x="542" y="294"><tspan class="">embedding_dim</tspan></text></g><g class="er" id="er-da"><rect class="er-box" x="770" y="190" width="140" height="115" rx="7"/><path class="er-head" d="M770 197 a7 7 0 0 1 7 -7 h126 a7 7 0 0 1 7 7 v16 h-140 z"/><text class="er-h" x="782" y="206">deleted_analyses</text><text class="er-r" x="782" y="234"><tspan class="k">pixel_hash</tspan></text><text class="er-r" x="782" y="249"><tspan class="">description</tspan></text><text class="er-r" x="782" y="264"><tspan class="">embedding</tspan><tspan class="mu"> blob</tspan></text><text class="er-r" x="782" y="279"><tspan class="">version columns</tspan></text><text class="er-r" x="782" y="294"><tspan class="">deleted_at</tspan></text></g><g class="er" id="er-bl"><rect class="er-box" x="10" y="330" width="200" height="145" rx="7"/><path class="er-head" d="M10 337 a7 7 0 0 1 7 -7 h186 a7 7 0 0 1 7 7 v16 h-200 z"/><text class="er-h" x="22" y="346">backlog</text><text class="er-r" x="22" y="374"><tspan class="k">file_path</tspan></text><text class="er-r" x="22" y="389"><tspan class="">root_id</tspan><tspan class="mu"> FK scan_roots</tspan></text><text class="er-r" x="22" y="404"><tspan class="">modified_at</tspan></text><text class="er-r" x="22" y="419"><tspan class="">attempts</tspan><tspan class="mu"> status</tspan></text><text class="er-r" x="22" y="434"><tspan class="">park_kind</tspan><tspan class="mu"> retry_when</tspan></text><text class="er-r" x="22" y="449"><tspan class="">error_id</tspan><tspan class="mu"> error_params</tspan></text><text class="er-r" x="22" y="464"><tspan class="">park_versions</tspan></text></g><g class="er" id="er-fh"><rect class="er-box" x="276" y="400" width="216" height="130" rx="7"/><path class="er-head" d="M276 407 a7 7 0 0 1 7 -7 h202 a7 7 0 0 1 7 7 v16 h-216 z"/><text class="er-h" x="288" y="416">failure_history</text><text class="er-r" x="288" y="444"><tspan class="k">id</tspan></text><text class="er-r" x="288" y="459"><tspan class="">file_path</tspan></text><text class="er-r" x="288" y="474"><tspan class="">kind</tspan><tspan class="mu"> step</tspan></text><text class="er-r" x="288" y="489"><tspan class="">options</tspan><tspan class="mu"> done_reason</tspan></text><text class="er-r" x="288" y="504"><tspan class="">eval_count</tspan><tspan class="mu"> detail</tspan></text><text class="er-r" x="288" y="519"><tspan class="">raw_reply</tspan></text></g><g class="er" id="er-el"><rect class="er-box" x="530" y="400" width="222" height="115" rx="7"/><path class="er-head" d="M530 407 a7 7 0 0 1 7 -7 h208 a7 7 0 0 1 7 7 v16 h-222 z"/><text class="er-h" x="542" y="416">error_logs</text><text class="er-r" x="542" y="444"><tspan class="k">id</tspan></text><text class="er-r" x="542" y="459"><tspan class="">file_id</tspan><tspan class="mu"> FK image_data</tspan></text><text class="er-r" x="542" y="474"><tspan class="">stage</tspan><tspan class="mu"> error_type</tspan></text><text class="er-r" x="542" y="489"><tspan class="">error_message</tspan></text><text class="er-r" x="542" y="504"><tspan class="">stack_trace</tspan><tspan class="mu"> metadata</tspan></text></g></svg></div>
+    <figcaption><b>Fig. 10</b><span>Schema v6. Solid arrows are foreign keys (<code>ON DELETE CASCADE</code>); dashed ones are joins by value. Single-row tables are lighter.</span></figcaption>
+  </figure>
+
+  <h3 id="tables">What each table is for</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Table</th><th>Role</th></tr></thead>
+    <tbody>
+      <tr><td><code>model_settings</code></td><td>The locked models and digests. Written last in setup; its existence <em>is</em> the “setup complete” marker.</td></tr>
+      <tr><td><code>device_settings</code></td><td>Calibration results and the numbers they came from.</td></tr>
+      <tr><td><code>index_preferences</code></td><td>How many deleted analyses to keep; summary vs. full results.</td></tr>
+      <tr><td><code>scan_roots</code></td><td>Added folders. Deleting a root cascades to its images and backlog.</td></tr>
+      <tr><td><code>image_data</code></td><td>One row per indexed picture: identity (path, hash, pixel hash), the description, EXIF facts, and the fingerprints of everything that produced it.</td></tr>
+      <tr><td><code>text_embeddings</code></td><td>The vector as float32 little-endian (same on every platform) with its model, digest and dimension.</td></tr>
+      <tr><td><code>backlog</code></td><td>The work queue; see <a href="#backlog-lifecycle">lifecycle</a>.</td></tr>
+      <tr><td><code>deleted_analyses</code></td><td>Remembered analyses of deleted pictures, keyed by pixel hash. No path, no file hash, no EXIF, no GPS.</td></tr>
+      <tr><td><code>failure_history</code> · <code>error_logs</code> · <code>error_messages</code></td><td>Diagnostics; see <a href="#records">records</a>.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="reuse">When an analysis is reused</h3>
+  <p>The vision model looks at a picture once. If another record (or a remembered deleted one) has the same <code>pixel_hash</code>, its description <em>and vector</em> are copied instead, but only if the record was made exactly the way a new one would be now:</p>
+  <div class="pill-row">
+    <span class="tag">vlm_model</span><span class="tag">vlm_digest</span><span class="tag">prompt_hash</span><span class="tag">schema_hash</span><span class="tag">search_text_version</span><span class="tag">ocr_version</span><span class="tag">metadata_version</span><span class="tag">embedding_model</span><span class="tag">embedding_digest</span><span class="tag">embedding_dim</span>
+  </div>
+  <p>Any unknown (<code>NULL</code>) value matches nothing. The result: copies, renames, moves and restored backups are free; change the prompt or a model and everything is correctly re-analysed.</p>
+
+  <h3 id="deleted">Remembering deleted pictures</h3>
+  <ol class="steps">
+    <li><h4>A scan finds a picture gone</h4><p>Before its row is deleted, its analysis (description, metadata JSON, vector, version stamps) is copied into <code>deleted_analyses</code> by pixel hash, unless an indexed copy still exists elsewhere.</p></li>
+    <li><h4>The cap applies</h4><p>At most <code>keep_deleted</code> are kept (0, 100, 500 by default, 1000, 2000, 5000); the oldest go first. Until you answer the setup question, nothing is kept.</p></li>
+    <li><h4>It comes back</h4><p>Restored from a backup, copied, or moved into a folder added later: the pixel hash matches, the analysis is reused, and the remembered row is removed.</p></li>
+    <li><h4>Search never sees it</h4><p>The table is only read by indexing. <code>imagent forget</code> clears it after two confirmations.</p></li>
+  </ol>
+  <p>Deleting a <em>folder</em> likewise keeps the analyses (if you agree) <em>except</em> for pictures whose copy is still indexed in another folder: those are in use.</p>
+</section>
+
+<!-- ====================================================== PLATFORM -->
+<section id="platform">
+  <div class="eyebrow"><svg class="ico" aria-hidden="true"><use href="#i-monitor"/></svg><span class="no">10</span><span>Reliability · Platform layer</span></div>
+  <h2>One code path, three operating systems.</h2>
+  <p>Everything that differs by OS is isolated in <code>os_specific/</code>. Each function answers only when it's sure and returns <code>None</code> otherwise; callers then take the safe default.</p>
+  <div class="tabs" data-tabs>
+    <div role="tablist"><button role="tab" aria-selected="true">macOS</button><button role="tab" aria-selected="false">Linux</button><button role="tab" aria-selected="false">Windows</button></div>
+    <div role="tabpanel"><div class="tw"><table><thead><tr><th>Concern</th><th>How it's done</th></tr></thead><tbody>
+      <tr><td>Free memory</td><td><code>vm_stat</code>: (free + inactive + speculative) pages × page size.</td></tr>
+      <tr><td>Internal vs. external disk</td><td><code>mount</code> output for the mount point and file system; <code>diskutil info -plist</code> → <code>Internal = false</code> means external.</td></tr>
+      <tr><td>Hidden folders</td><td>The <code>UF_HIDDEN</code> flag (<code>~/Library</code> has it).</td></tr>
+      <tr><td>iCloud placeholders</td><td><code>SF_DATALESS</code> in <code>st_flags</code>.</td></tr>
+      <tr><td>Converting odd formats</td><td><code>sips -s format png</code>.</td></tr>
+      <tr><td>Path comparison</td><td>NFC-normalised, case-folded.</td></tr>
+      <tr><td>File lock · background process</td><td><code>fcntl.flock</code> · <code>start_new_session</code>.</td></tr>
+    </tbody></table></div></div>
+    <div role="tabpanel" hidden><div class="tw"><table><thead><tr><th>Concern</th><th>How it's done</th></tr></thead><tbody>
+      <tr><td>Free memory</td><td><code>MemAvailable</code> from <code>/proc/meminfo</code>, <em>and</em> the tightest cgroup limit on the process or any ancestor (v1 and v2; cache the kernel can reclaim isn't counted as used). The smaller wins, so a 2 GB container isn't fooled by a 64 GB host.</td></tr>
+      <tr><td>Network / removable disk</td><td><code>/proc/self/mountinfo</code> (longest matching mount, known network file systems); USB or <code>removable = 1</code> via <code>/sys/block</code>.</td></tr>
+      <tr><td>Hidden folders · cloud files</td><td>Only the leading-dot rule; no OS attribute.</td></tr>
+      <tr><td>Converting odd formats</td><td>None: such files are reported as unsupported.</td></tr>
+      <tr><td>Path comparison</td><td>Exact; the file systems tell names apart.</td></tr>
+      <tr><td>Top memory users</td><td><code>ps -axo rss=,comm=</code>, summed per program.</td></tr>
+      <tr><td>File lock · background process</td><td><code>fcntl.flock</code> · <code>start_new_session</code>.</td></tr>
+    </tbody></table></div></div>
+    <div role="tabpanel" hidden><div class="tw"><table><thead><tr><th>Concern</th><th>How it's done</th></tr></thead><tbody>
+      <tr><td>Free memory</td><td><code>GlobalMemoryStatusEx</code> via <code>ctypes</code> (<code>ullAvailPhys</code>).</td></tr>
+      <tr><td>Network / removable disk</td><td>UNC paths, or <code>GetDriveTypeW</code> (4 network, 2 removable, 5 optical). A USB <em>hard</em> drive reports as fixed, so it can't be detected.</td></tr>
+      <tr><td>Hidden folders</td><td><code>FILE_ATTRIBUTE_HIDDEN</code> (<code>AppData</code>, …).</td></tr>
+      <tr><td>OneDrive placeholders</td><td><code>RECALL_ON_OPEN</code>, <code>RECALL_ON_DATA_ACCESS</code> or <code>OFFLINE</code> attributes.</td></tr>
+      <tr><td>Converting odd formats</td><td>PowerShell + the built-in WIC decoders → PNG; paths pass in environment variables, never in the script text.</td></tr>
+      <tr><td>Path comparison</td><td><code>normcase</code> + case-fold.</td></tr>
+      <tr><td>Top memory users</td><td><code>tasklist /FO CSV /NH</code>.</td></tr>
+      <tr><td>File lock · background process</td><td><code>msvcrt.locking</code> · <code>CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW</code> (not <code>DETACHED_PROCESS</code>, which would flash a console window per model runner).</td></tr>
+    </tbody></table></div></div>
+  </div>
+  <p>The Pillow pixel limit is deliberately switched off (<code>MAX_IMAGE_PIXELS = None</code>): how big a picture may be is decided from the memory free <em>at that moment</em>. Only when a computer won't report memory does Pillow's own limit (×2) stand in, so nothing is ever let through unchecked.</p>
+</section>
+
+<!-- ====================================================== CONFIG -->
+<section id="config">
+  <div class="eyebrow"><svg class="ico" aria-hidden="true"><use href="#i-sliders"/></svg><span class="no">11</span><span>Reference · Configuration</span></div>
+  <h2>Every constant in one file.</h2>
+  <p>All tunables live in <code>src/imagent/config.py</code>; no environment variables are read. Values marked <span class="tag dash">measured</span> are replaced at startup with what setup measured on this computer.</p>
+
+  <h4>Ollama &amp; model requests</h4>
+  <div class="tw"><table><thead><tr><th>Name</th><th>Default</th><th>Meaning</th></tr></thead><tbody>
+    <tr><td><code>OLLAMA_TIMEOUT</code> <span class="tag dash">measured</span></td><td>300 s</td><td>Wait for a reply (a cold load counts).</td></tr>
+    <tr><td><code>OLLAMA_NUM_CTX</code> <span class="tag dash">measured</span></td><td>8192</td><td>Context window; identical on every request.</td></tr>
+    <tr><td><code>OLLAMA_USE_MMAP</code> <span class="tag dash">measured</span></td><td>False</td><td>Load fully vs. page in from disk.</td></tr>
+    <tr><td><code>OLLAMA_MAX_OUTPUT_TOKENS</code></td><td>2200</td><td>Cap on an analysis reply, so a runaway reply can't fill the context.</td></tr>
+    <tr><td><code>QUERY_MAX_OUTPUT_TOKENS</code></td><td>600</td><td>Cap on query understanding.</td></tr>
+    <tr><td><code>OLLAMA_CONNECT_TIMEOUT</code></td><td>10 s</td><td>Reaching the server.</td></tr>
+    <tr><td><code>ANALYSIS_RETRIES</code></td><td>1</td><td>Extra tries when a complete reply doesn't fit the schema.</td></tr>
+    <tr><td><code>ANALYSIS_RETRY_TEMPERATURE</code> · <code>_REPEAT_PENALTY</code></td><td>0.4 · 1.15</td><td>Sampling for a retry after a cut-off.</td></tr>
+    <tr><td><code>ANALYSIS_CAP_STEP</code> · <code>_CAP_RAISES</code></td><td>×1.5 · 3</td><td>Output-cap growth.</td></tr>
+    <tr><td><code>OLLAMA_TIMEOUT_STEP</code> · <code>_RAISES</code></td><td>×2 · 2</td><td>Wait growth.</td></tr>
+    <tr><td><code>OLLAMA_RECOVERY_WAIT</code></td><td>5 s</td><td>After freeing memory.</td></tr>
+  </tbody></table></div>
+
+  <h4>Images &amp; OCR</h4>
+  <div class="tw"><table><thead><tr><th>Name</th><th>Default</th><th>Meaning</th></tr></thead><tbody>
+    <tr><td><code>IMAGE_EDGE_CEILING</code></td><td>1024 px</td><td>Largest long side setup tries.</td></tr>
+    <tr><td><code>IMAGE_MAX_LONG_EDGE</code> <span class="tag dash">measured</span></td><td>1024 px</td><td>Long side actually sent to the vision model.</td></tr>
+    <tr><td><code>IMAGE_JPEG_QUALITY</code></td><td>85</td><td>Quality of the JPEG sent.</td></tr>
+    <tr><td><code>IMAGE_MEMORY_SHARE</code> · <code>_LAST_TRY</code></td><td>0.5 · 0.75</td><td>Share of free memory one image may use at its peak.</td></tr>
+    <tr><td><code>OCR_MIN_CONFIDENCE</code></td><td>0.6</td><td>Blocks below this are dropped.</td></tr>
+    <tr><td><code>OCR_TILE_SHARE</code> · <code>_OVERLAP</code></td><td>0.5 · 0.1</td><td>Tile size relative to the engine's max side; overlap between tiles.</td></tr>
+    <tr><td><code>ONE_MODEL_AT_A_TIME</code> <span class="tag dash">measured</span></td><td>False</td><td>Unload each model before loading the other.</td></tr>
+    <tr><td><code>CONVERT_TIMEOUT</code></td><td>300 s</td><td>OS tool converting one picture.</td></tr>
+  </tbody></table></div>
+
+  <h4>Calibration</h4>
+  <div class="tw"><table><thead><tr><th>Name</th><th>Default</th><th>Meaning</th></tr></thead><tbody>
+    <tr><td><code>CALIBRATION_EDGE_STEP</code> · <code>_MIN_EDGE</code></td><td>×0.75 · 336 px</td><td>Size ladder and its floor.</td></tr>
+    <tr><td><code>CALIBRATION_MEMORY_HEADROOM</code></td><td>25%</td><td>Free memory that must remain after loading, else page from disk.</td></tr>
+    <tr><td><code>CALIBRATION_TIMEOUT_MARGIN</code></td><td>×2</td><td>Multiplier on the measured first-reply time.</td></tr>
+    <tr><td><code>CALIBRATION_TRIAL_TOKENS</code> · <code>_EMBED_TOKENS</code></td><td>48 · 500</td><td>Trial reply length; text used to test the embedding model.</td></tr>
+    <tr><td><code>CALIBRATION_TOP_APPS</code></td><td>5</td><td>Memory-hungry programs listed when out of memory.</td></tr>
+  </tbody></table></div>
+
+  <h4>Indexing &amp; safety</h4>
+  <div class="tw"><table><thead><tr><th>Name</th><th>Default</th><th>Meaning</th></tr></thead><tbody>
+    <tr><td><code>BACKLOG_MAX_ATTEMPTS</code></td><td>3</td><td>Counted failures before a file waits until it changes.</td></tr>
+    <tr><td><code>SERVICE_TRIES</code></td><td>3</td><td>Tries per image for Ollama/machine trouble.</td></tr>
+    <tr><td><code>MAX_CONSECUTIVE_SERVICE_FAILURES</code></td><td>3</td><td>In a row → stop the run.</td></tr>
+    <tr><td><code>RETRY_RATE_WINDOW</code> · <code>_STOP</code></td><td>10 · 50%</td><td>Model-trouble rate that stops the run.</td></tr>
+    <tr><td><code>RESCAN_WAIT_SECONDS</code></td><td>60</td><td>Menu wait before the backlog runs again by itself.</td></tr>
+    <tr><td><code>SCAN_GUARD_MIN_FILES</code> · <code>_MAX_SHARE</code></td><td>10 · 50%</td><td>Mass-delete guard thresholds.</td></tr>
+    <tr><td><code>SQLITE_BUSY_TIMEOUT_S</code></td><td>30</td><td>Wait for another process's write lock.</td></tr>
+    <tr><td><code>ERROR_LOG_MAX_ROWS</code></td><td>1000</td><td>Newest <code>error_logs</code> rows kept.</td></tr>
+  </tbody></table></div>
+
+  <h4>Search</h4>
+  <div class="tw"><table><thead><tr><th>Name</th><th>Default</th><th>Meaning</th></tr></thead><tbody>
+    <tr><td><code>UNCERTAIN_TOP_K</code></td><td>3</td><td>Results returned.</td></tr>
+    <tr><td><code>SEARCH_MAX_MISSING_SKIPPED</code></td><td>100</td><td>Missing-file matches skipped before giving up.</td></tr>
+    <tr><td><code>DB_BATCH_ROWS</code></td><td>1000</td><td>Embeddings read at a time.</td></tr>
+    <tr><td><code>SEARCH_DETAIL_DEFAULT</code></td><td>short</td><td>One-line summary until you choose otherwise.</td></tr>
+  </tbody></table></div>
+</section>
+
+<!-- ====================================================== QUALITY -->
+<section id="quality">
+  <div class="eyebrow"><svg class="ico" aria-hidden="true"><use href="#i-flask"/></svg><span class="no">12</span><span>Reference · Tests, CI &amp; release</span></div>
+  <h2>How changes are kept safe.</h2>
+
+  <h3 id="tests">Tests</h3>
+  <ul>
+    <li><strong>800+ tests</strong> with plain <code>python -m unittest</code>, no extra framework. They use a temporary Imagent folder and never touch <code>~/.imagent</code>.</li>
+    <li>Ollama is replaced by a stand-in, so they run offline, and the pictures come from <code>tests/data/images.zip</code>.</li>
+    <li><code>test_static.py</code> catches a refactor that leaves a name undefined or breaks an import, with no model or database.</li>
+    <li><code>test_ollama_live.py</code> installs the <em>pinned</em> Ollama into a temp folder on a spare port and runs the real pipeline with real models. It is skipped unless <code>IMAGENT_LIVE_OLLAMA=1</code>; run it before releasing a new Ollama version.</li>
+  </ul>
+  <div class="grid g3">
+    <div class="card"><h4>Failure paths</h4><p><code>test_analysis</code> · <code>test_indexing</code> · <code>test_client</code> · <code>test_calibration</code></p></div>
+    <div class="card"><h4>Scanning &amp; data</h4><p><code>test_scan</code> · <code>test_database</code> · <code>test_delete</code> · <code>test_forget</code></p></div>
+    <div class="card"><h4>Platform</h4><p><code>test_os_specific</code> · <code>test_storage</code> · <code>test_convert</code> · <code>test_image_processing</code></p></div>
+  </div>
+
+  <h3 id="ci">Continuous integration</h3>
+  <div class="grid g2">
+    <div class="card"><svg class="ico big" aria-hidden="true"><use href="#i-grid"/></svg><h4>Matrix</h4><p>Ubuntu, macOS and Windows × Python 3.11, 3.12, 3.13, 3.14, running the full suite (<code>fail-fast: false</code>). A package job builds the sdist and wheel and runs <code>twine check</code>.</p></div>
+    <div class="card"><svg class="ico big" aria-hidden="true"><use href="#i-check"/></svg><h4>One required check</h4><p>An <code>All tests</code> job fails unless every other job succeeded, so branch rules never need updating when the matrix changes.</p></div>
+    <div class="card"><svg class="ico big" aria-hidden="true"><use href="#i-shield"/></svg><h4>Pinned actions</h4><p>Every GitHub Action is pinned to a commit SHA; Dependabot proposes grouped weekly updates for actions and pip.</p></div>
+    <div class="card"><svg class="ico big" aria-hidden="true"><use href="#i-undo"/></svg><h4>Local gate</h4><p><code>.githooks/pre-commit</code> runs the suite before each commit (<code>git config core.hooksPath .githooks</code>). A newer push cancels a PR's older CI run; runs on <code>main</code> are never cancelled.</p></div>
+  </div>
+
+  <h3 id="release">Release</h3>
+  <ol class="steps">
+    <li><h4>Bump and document</h4><p>Change <code>APP_VERSION</code> in <code>config.py</code> (it is also the package version), move the changelog's <em>Unreleased</em> lines under it.</p></li>
+    <li><h4>Publish a GitHub release tagged <code>v&lt;version&gt;</code></h4><p>Only tags starting with <code>v</code> publish (the <code>test-pictures-v1</code> release that hosts the test pictures does not).</p></li>
+    <li><h4>Tests gate the build</h4><p><code>Publish</code> calls the full test workflow first; the build only starts if it passes.</p></li>
+    <li><h4>Trusted publishing to PyPI</h4><p>Build → artifact → upload from an environment named <code>pypi</code> using OIDC (<code>id-token: write</code>). No API token is stored anywhere.</p></li>
+  </ol>
+
+  <h3 id="security">Security posture</h3>
+  <ul>
+    <li>Nothing leaves your computer except <code>setup</code>'s downloads: Ollama's official build, models from Ollama's registry, the test pictures from this project's release. Each is checksum-verified.</li>
+    <li>In scope for reports: those checks, archive unpacking, the local database, how folders and file names are handled.</li>
+    <li>Report privately via GitHub's <em>Report a vulnerability</em> (Security tab); a first reply within a week. Only the latest PyPI release gets fixes.</li>
+  </ul>
+
+  <h3 id="contributing">Contributing</h3>
+<pre><code>git clone https://github.com/the-walkerrr/Imagent.git &amp;&amp; cd Imagent
+python3 -m venv .venv &amp;&amp; source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -e ".[dev]"
+git config core.hooksPath .githooks
+python -m unittest</code></pre>
+  <p>Open an issue first for anything bigger than a small fix; make the change on a branch with a test; keep syntax within Python 3.11; add a line under <strong>Unreleased</strong> in <code>CHANGELOG.md</code>; open a pull request that says what changed and why. If you change the test-picture zip, update <code>TEST_PICTURES_SHA256</code> and <code>TEST_PICTURES_URL</code> in <code>config.py</code> and attach the new zip to a new release.</p>
+</section>
+
+<!-- ====================================================== GLOSSARY -->
+<section id="glossary">
+  <div class="eyebrow"><svg class="ico" aria-hidden="true"><use href="#i-tag"/></svg><span class="no">13</span><span>Reference · Glossary</span></div>
+  <h2>Terms used here.</h2>
+  <div class="kv">
+    <div>VLM</div><div>Vision-language model: reads a picture and writes about it. Imagent's “vision model”.</div>
+    <div>OCR</div><div>Optical character recognition: reading text inside a picture. Done by RapidOCR on ONNX Runtime, separate from the VLM.</div>
+    <div>Embedding</div><div>A list of numbers (a vector) representing the meaning of a text. Similar texts have similar vectors.</div>
+    <div>HyDE</div><div>Hypothetical Document Embeddings: embed an <em>imagined ideal answer</em> to the query alongside the query itself.</div>
+    <div>Cosine similarity</div><div>How closely two vectors point the same way. Vectors are normalised, so it is a dot product.</div>
+    <div>Root</div><div>A folder you added. Every picture belongs to exactly one root; roots never overlap.</div>
+    <div>Backlog</div><div>The database queue of files waiting to be indexed, plus what happened to those that failed.</div>
+    <div>Parked</div><div>A file set aside because every step for its failure was tried. It's queued again only when something relevant changes.</div>
+    <div>Service failure</div><div>A failure caused by Ollama or the machine rather than the file. Doesn't use up the file's attempts; several in a row stop the run.</div>
+    <div>Pixel hash</div><div>SHA-256 of a picture's pixels after EXIF rotation. The picture's identity.</div>
+    <div>Digest</div><div>Ollama's hash of a model's exact weights. Stored to detect any drift.</div>
+    <div>Pin</div><div>A private copy of a model under <code>imagent-pin/…</code>, immune to a later <code>ollama pull</code>.</div>
+    <div>Calibration</div><div>Setup's measurements of the computer: picture size, context, memory mode, timeout, model co-residency.</div>
+    <div>mmap</div><div>Paging a model in from disk instead of loading it fully into memory. Needs less memory, runs slower.</div>
+  </div>
+
+  <div class="foot">
+    <span>Imagent v0.1.0 (beta) · MIT licence</span>
+    <span><a href="https://github.com/the-walkerrr/Imagent">GitHub</a> · <a href="https://pypi.org/project/imagent/">PyPI</a> · <a href="https://github.com/the-walkerrr/Imagent/blob/main/CHANGELOG.md">Changelog</a> · <a href="https://github.com/the-walkerrr/Imagent/blob/main/SECURITY.md">Security</a></span>
+  </div>
+</section>
+
+</div>
+</main>
+
+<a class="btn icon toplink" id="toplink" href="#overview" aria-label="Back to top"><svg class="ico" aria-hidden="true"><use href="#i-arrow-right"/></svg></a>
+<script src="assets/app.js"></script>
+</body>
+</html>
