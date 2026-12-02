@@ -30,12 +30,11 @@ The set of test pictures that `imagent setup` downloads is kept in `tests/data/i
 1. Open an issue first for anything bigger than a small fix, so we can agree on the approach.
 2. Make your change on a branch, with a test for it.
 3. Make sure `python -m unittest` passes.
-4. Add a line to `CHANGELOG.md` under **Unreleased**.
-5. Open a pull request that says what changed and why.
+4. Open a pull request that says what changed and why.
 
 ## Releasing (maintainers)
 
-1. Change `APP_VERSION` in `src/imagent/config.py` and move the changelog's **Unreleased** lines under the new version.
+1. Change `APP_VERSION` in `src/imagent/config.py`.
 2. Merge to `main`, then publish a GitHub release tagged `v<version>`.
 3. The `Publish` workflow builds the package and uploads it to PyPI with trusted publishing.
 

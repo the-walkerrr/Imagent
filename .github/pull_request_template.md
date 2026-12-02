@@ -4,4 +4,3 @@
 
 - [ ] `python -m unittest` passes
 - [ ] I added or updated a test
-- [ ] I added a line to `CHANGELOG.md` under **Unreleased**

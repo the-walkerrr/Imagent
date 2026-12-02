@@ -25,6 +25,38 @@ If pip stops with `externally-managed-environment` (common with Homebrew Python 
 pipx install imagent-cli
 ```
 
+### If pip is not installed
+
+Check with `python3 -m pip --version` (Windows: `py -m pip --version`). If it says `No module named pip`, install it for your system:
+
+**macOS.** Python from [python.org](https://www.python.org/downloads/) or Homebrew already includes pip. With Homebrew (install it from [brew.sh](https://brew.sh) first if `brew` is not found):
+
+```bash
+brew install python@3.13
+python3.13 -m pip --version
+```
+
+**Windows.** The installer from [python.org](https://www.python.org/downloads/windows/) includes pip. On its first screen, tick **Add python.exe to PATH**. Or from a terminal:
+
+```powershell
+winget install Python.Python.3.13
+```
+
+Open a new terminal afterwards, then check with `py -m pip --version`. If Python is already installed but pip is missing, run `py -m ensurepip --upgrade`.
+
+**Linux.** Install pip with your package manager:
+
+```bash
+sudo apt install python3-pip      # Debian, Ubuntu, Linux Mint
+sudo dnf install python3-pip      # Fedora, RHEL, CentOS
+sudo pacman -S python-pip         # Arch, Manjaro
+sudo zypper install python3-pip   # openSUSE
+```
+
+On Debian and Ubuntu you may also want `sudo apt install pipx` (then run `pipx ensurepath` and open a new terminal), since pip refuses to install into the system Python there (see `externally-managed-environment` above).
+
+On any system where Python is installed but pip is missing, `python3 -m ensurepip --upgrade` also works (Debian and Ubuntu disable it; use `apt` there).
+
 To work on Imagent itself, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Then set it up (once). It checks Ollama (and installs it if needed), downloads the three models, locks them, downloads a small set of test pictures (23 MB, once, deleted again after the check) to check that your computer can read them, measures your computer and asks how many deleted pictures to remember (see below):
@@ -121,7 +153,7 @@ Your pictures, an Ollama you installed yourself and any model you had before Ima
 
 ## Contributing
 
-Bug reports and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md) for how to set up, run the tests and send a change. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md). Changes by version are in [CHANGELOG.md](CHANGELOG.md). To report a security problem, see [SECURITY.md](SECURITY.md).
+Bug reports and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md) for how to set up, run the tests and send a change. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md). To report a security problem, see [SECURITY.md](SECURITY.md).
 
 ## License
 

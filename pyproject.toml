@@ -48,7 +48,6 @@ dev = ["build", "twine"]
 Homepage = "https://github.com/the-walkerrr/Imagent"
 Source = "https://github.com/the-walkerrr/Imagent"
 Issues = "https://github.com/the-walkerrr/Imagent/issues"
-Changelog = "https://github.com/the-walkerrr/Imagent/blob/main/CHANGELOG.md"
 
 [project.scripts]
 imagent = "imagent.cli:main"
