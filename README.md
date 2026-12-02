@@ -9,7 +9,7 @@
 
 ## Requirements
 
-Python 3.11 or newer (tested on 3.11 to 3.14). You do not need to install [Ollama](https://ollama.com) yourself: setup installs its own copy for Imagent when the computer has none (see below).
+Python 3.11 or newer (tested on 3.11 to 3.14); check with `python3 --version` (Windows: `py --version`). The Python that comes with macOS and some Linux systems is older. On an older Python, `pip install imagent-cli` stops with `No matching distribution found for imagent-cli`, or says the package needs a different Python version; install a newer Python from [python.org](https://www.python.org/downloads/) (or Homebrew: `brew install python@3.13`) and use it, for example `python3.13 -m pip install imagent-cli`. You do not need to install [Ollama](https://ollama.com) yourself: setup installs its own copy for Imagent when the computer has none (see below).
 
 ## Install
 
@@ -27,7 +27,7 @@ pipx install imagent-cli
 
 To work on Imagent itself, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Then set it up (once). It checks Ollama (and installs it if needed), downloads the three models, locks them, downloads a small set of test pictures (23 MB, once) to check that your computer can read them, measures your computer and asks how many deleted pictures to remember (see below):
+Then set it up (once). It checks Ollama (and installs it if needed), downloads the three models, locks them, downloads a small set of test pictures (23 MB, once, deleted again after the check) to check that your computer can read them, measures your computer and asks how many deleted pictures to remember (see below):
 
 ```bash
 imagent setup

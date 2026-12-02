@@ -4,6 +4,16 @@ All notable changes to Imagent are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.1]
+
+- A picture that was set aside because Imagent could not read it is indexed again by the next scan once it can be read, even when nothing else is waiting. The scan no longer lists it as failed.
+- `imagent uninstall` counts the space of the locked model copies once, so "Storage used" is no longer about double the real size.
+- Setup deletes the test pictures (about 200 MB unpacked) from the data folder once its check is done.
+- Free disk space is shown in the same unit everywhere (decimal GB, as macOS shows it).
+- A scan says so when a folder holds no pictures.
+- The README explains what installing on a Python older than 3.11 looks like.
+- Running a command before setup, or after uninstall, no longer creates the `~/.imagent` folder and an empty database.
+
 ## [0.1.0]
 
 First beta release.
