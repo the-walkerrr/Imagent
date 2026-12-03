@@ -11,6 +11,7 @@ from PIL import Image, PngImagePlugin
 from imagent.commands import scan
 from imagent.db.operations import get_backlog, get_or_add_root, images_by_path, keep_analyses_of, list_roots, park_backlog, set_keep_deleted
 from imagent.image_processing.hashing import compute_hash, compute_pixel_hash
+from imagent.image_processing.problems import NO_PERMISSION
 from imagent.pipeline.discovery import discover
 from tests.support import IsolatedHome, add_indexed
 
@@ -397,6 +398,44 @@ class FailedFilesInTheScanTests(ScanBase):
         self.assertEqual((counts["queued_new"], counts["failed"]), (1, 0))
 
 
+class UnreadablePicturesTests(ScanBase):
+    def test_a_picture_that_can_be_read_again_is_queued_by_the_next_scan_even_when_nothing_else_waits(self):
+        root = self.work / "pictures"
+        self._index(root, ["a.png"])
+        self.make_image(root / "b.png", shade=5)
+        scan.scan(root)
+        with self.connect() as conn:
+            park_backlog(conn, str(root / "b.png"), NO_PERMISSION, "no_permission", "on_request")
+        self.assertEqual(scan.scan(root)["failed"], 1)
+        scan._requeue_readable_pictures()  # the file can be read: allowing it changed nothing in the file, so only this finds it out
+        counts = scan.scan(root)
+        self.assertEqual((counts["queued_new"], counts["failed"]), (1, 0))
+        self.assertEqual(scan._pending_count(), 1)
+
+    def test_a_picture_that_still_cannot_be_read_stays_failed(self):
+        root = self.work / "pictures"
+        self._index(root, ["a.png"])
+        self.make_image(root / "b.png", shade=5)
+        scan.scan(root)
+        with self.connect() as conn:
+            park_backlog(conn, str(root / "b.png"), NO_PERMISSION, "no_permission", "on_request")
+        with mock.patch("builtins.open", side_effect=PermissionError):
+            scan._requeue_readable_pictures()
+        counts = scan.scan(root)
+        self.assertEqual((counts["queued_new"], counts["failed"]), (0, 1))
+        self.assertEqual(scan._pending_count(), 0)
+
+    def test_only_pictures_set_aside_for_permissions_are_queued_again(self):
+        root = self.work / "pictures"
+        self._index(root, ["a.png"])
+        self.make_image(root / "b.png", shade=5)
+        scan.scan(root)
+        with self.connect() as conn:
+            park_backlog(conn, str(root / "b.png"), "unreadable", "damaged_picture", "file_changed")
+        scan._requeue_readable_pictures()
+        self.assertEqual(scan.scan(root)["failed"], 1)
+
+
 class PixelHashTests(PictureBase):
     def test_it_ignores_what_surrounds_the_pixels(self):
         a = self._picture(self.work / "a.png", camera="Acme", note="one")
@@ -756,6 +795,17 @@ class ScanReportTests(ScanBase):
         with contextlib.redirect_stdout(out), mock.patch.object(scan, "_ask_yes_no", return_value=False):
             scan.add(str(folder))
         return out.getvalue()
+
+    def test_a_folder_without_pictures_says_so(self):
+        root = (self.work / "pictures").resolve()
+        root.mkdir()
+        (root / "notes.txt").write_text("not a picture")
+        self.assertIn("No pictures were found in this folder", self._report(root))
+
+    def test_a_folder_with_pictures_does_not_say_it_is_empty(self):
+        root = (self.work / "pictures").resolve()
+        self.make_image(root / "a.png", 1)
+        self.assertNotIn("No pictures were found", self._report(root))
 
     def test_a_first_scan_shows_every_state_in_order_and_no_status(self):
         root = (self.work / "pictures").resolve()

@@ -1198,6 +1198,8 @@ def _scan_and_report(root: Path) -> None:
     print(f"\n\033[1m{root}\033[0m" if bold else f"\n{root}")
     for label, value in states:
         print(f"  {label:<15} : {value}")
+    if not counts["delete_blocked"] and not any(value for _, value in states):
+        print("\n  No pictures were found in this folder or its subfolders. Imagent reads JPG, PNG, WebP, HEIC/HEIF, BMP, TIFF, GIF and AVIF.")
     if counts["delete_blocked"]:
         print(f"\nNote: {counts['delete_blocked']} image(s) are no longer in this folder. Their index was kept in case they come back.\n"
               f"  Moved them?       Scan their new folder ({config.ADD_COMMAND} \"folder path\"). They are recognised\n"
@@ -1210,6 +1212,7 @@ def _scan_folders(roots: list[Path]) -> None:
     """Scan each folder and print what changed in it, then offer to index what is pending."""
     bold = sys.stdout.isatty() and os.environ.get("TERM") != "dumb" and "NO_COLOR" not in os.environ  # as in _scan_and_report
     title = "List of folders added for scan:"
+    _requeue_readable_pictures()
     print(f"\n\033[1m{title}\033[0m" if bold else f"\n{title}")
     for root in roots:
         _scan_and_report(root)
@@ -1230,6 +1233,29 @@ def _scan_folders(roots: list[Path]) -> None:
         _index_until_nothing_is_pending(lambda: _rescan(roots))
     else:
         print(f"\nSkipping indexing. Run {config.SCAN_COMMAND} later to process the backlog.")
+
+
+def _requeue_readable_pictures() -> None:
+    """Queue again the pictures that were set aside because Imagent was not allowed to read them and now can be read.
+
+    Allowing a file to be read does not change the file, so the scan cannot see it by itself. This runs before the scan reports, so a picture that
+    can be read now is counted as waiting to be indexed, not as failed, and is indexed in this run even when nothing else is waiting."""
+    conn = init_db(str(config.DB_PATH))
+    try:
+        readable = []
+        for row in get_exhausted_backlog(conn, config.BACKLOG_MAX_ATTEMPTS):
+            if row["park_kind"] != NO_PERMISSION:
+                continue
+            try:
+                with open(row["file_path"], "rb"):
+                    readable.append(row["file_path"])
+            except OSError:
+                pass  # still not readable (or gone: the scan handles that): it stays listed as failed
+        if readable:
+            with conn:
+                requeue_parked(conn, kind=NO_PERMISSION, paths=readable)
+    finally:
+        conn.close()
 
 
 def _pending_count(root_ids: set[int] | None = None) -> int:

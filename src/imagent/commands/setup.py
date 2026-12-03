@@ -183,7 +183,7 @@ def _metal_gpu_memory_gb():
 
 
 def system_details() -> str:
-    free_disk = shutil.disk_usage(Path.home()).free / 2**30
+    free_disk = shutil.disk_usage(Path.home()).free
     lines = [
         f"- OS: {platform.system()} {platform.release()} ({platform.machine()})",
         f"- CPU: {_cpu()}",
@@ -193,7 +193,7 @@ def system_details() -> str:
     metal_gb = _metal_gpu_memory_gb()
     if metal_gb is not None:
         lines.append(f"- GPU memory usable (reported by Metal for this computer): {metal_gb:.1f} GB")
-    lines.append(f"- Free disk space: {free_disk:.0f} GB")
+    lines.append(f"- Free disk space: {_fmt_bytes(free_disk)}")
     return "\n".join(lines)
 
 
@@ -1259,7 +1259,7 @@ def manage_models(settings: dict, host: str) -> None:
 
 
 def check_test_pictures() -> None:
-    """Download the test pictures once (about 23 MB), unpack them into Imagent's data folder and run the steps of indexing that need no model over them.
+    """Download the test pictures once (about 23 MB), unpack them into Imagent's data folder, run the steps of indexing that need no model over them, and delete them again.
 
     Nothing is asked. A problem here is reported but does not stop setup: it is a check, and Imagent works without it."""
     from imagent.image_processing import sample_pictures
@@ -1271,8 +1271,10 @@ def check_test_pictures() -> None:
         expected = sample_pictures.make_extremes(folder, say=lambda message: say(f"  {message}", "fg:ansimagenta"))
         outcomes = sample_pictures.check_pictures(folder, expected, say=findings.append)
     except Exception as exc:
+        shutil.rmtree(folder, ignore_errors=True)
         say(f"⚠ The test pictures could not be prepared ({type(exc).__name__}: {exc}). Imagent works without them.", "fg:ansimagenta")
         return
+    shutil.rmtree(folder, ignore_errors=True)  # only setup uses them, once: they would take about 200 MB of the data folder for nothing
     summary = ", ".join(f"{count} {outcome}" for outcome, count in sorted(outcomes.items()))
     say(f"✓ Checked {sum(outcomes.values())} test pictures: {summary}.", "fg:ansigreen")
     for finding in findings:

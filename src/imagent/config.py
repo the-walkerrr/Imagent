@@ -313,7 +313,7 @@ SEARCH_DETAILS: tuple = ("short", "full")  # what a search shows for each pictur
 SEARCH_DETAIL_DEFAULT: str = "short"  # used until the user chooses in settings
 
 # --- Versions ----------------------------------------------------------------
-APP_VERSION: str = "0.1.0"  # stored with every indexed record (pipeline/versions.py)
+APP_VERSION: str = "0.1.1"  # stored with every indexed record (pipeline/versions.py)
 
 # --- Launchers ---------------------------------------------------------------
 # What messages tell the user to run, for the OS they are on.

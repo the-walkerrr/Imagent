@@ -193,6 +193,16 @@ def _installed_models(base: str | None) -> dict[str, int] | None:
         return None
 
 
+def _installed_digests(base: str | None) -> dict[str, str]:
+    """{model name: digest} of what Ollama has; {} if it cannot be asked. A locked copy of a model has the digest of the model it was copied from."""
+    if base is None:
+        return {}
+    try:
+        return {m["name"]: str(m["digest"]) for m in _call(base, "GET", "/api/tags")["models"] if m.get("digest")}
+    except (urllib.error.URLError, OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
 # --- The plan -------------------------------------------------------------------
 
 def make_plan(base: str | None, stats: dict) -> dict:
@@ -216,7 +226,15 @@ def make_plan(base: str | None, stats: dict) -> dict:
     plan["db_size"] = sum(config.DB_PATH.with_name(config.DB_PATH.name + suffix).stat().st_size
                           for suffix in ("", "-wal", "-shm")
                           if config.DB_PATH.with_name(config.DB_PATH.name + suffix).exists())
-    plan["models_size"] = sum(size for _, size in plan["models"])
+    # A locked copy shares its files with the model it was copied from, so a digest is counted once: they take the space of one.
+    digests, counted = _installed_digests(base), set()
+    plan["models_size"] = 0
+    for name, size in plan["models"]:
+        digest = digests.get(name)
+        if digest is None or digest not in counted:
+            plan["models_size"] += size
+        if digest is not None:
+            counted.add(digest)
     return plan
 
 

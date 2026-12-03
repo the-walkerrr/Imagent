@@ -114,9 +114,14 @@ def has_indexed_images() -> bool:
 def needs_setup() -> bool:
     """True when setup has not been completed: the models are not locked or this computer has not been measured.
 
+    With no database at all (never set up, or uninstalled) it is True without opening anything: opening the database would create it, and
+    the data folder with it, so a command run after uninstall would leave Imagent's folder behind again.
+
     False if that cannot be found out, so the menu still appears (it offers Settings, which holds Uninstall, which a damaged database may need).
     """
     try:
+        if not config.DB_PATH.exists():
+            return True
         conn = init_db(str(config.DB_PATH))
         try:
             return get_model_settings(conn) is None or get_device_settings(conn) is None

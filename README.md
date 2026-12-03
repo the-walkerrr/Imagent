@@ -7,27 +7,25 @@
 - **Cross-platform:** macOS, Linux and Windows.
 - **Wide format support:** JPG, PNG, WebP, HEIC/HEIF, BMP, TIFF, GIF and AVIF.
 
-## Requirements
-
-Python 3.11 or newer (tested on 3.11 to 3.14). You do not need to install [Ollama](https://ollama.com) yourself: setup installs its own copy for Imagent when the computer has none (see below).
-
 ## Install
+
+With uv (recommended):
+
+```bash
+uv tool install imagent-cli
+```
+
+With pip:
 
 ```bash
 pip install imagent-cli
 ```
 
-This adds the `imagent` command to your computer. If `pip` is not found, use `python3 -m pip install imagent-cli` (Windows: `py -m pip install imagent-cli`).
-
-If pip stops with `externally-managed-environment` (common with Homebrew Python on macOS and with recent Linux distributions, which do not allow installs into the system Python), install it with [pipx](https://pipx.pypa.io) instead, which gives `imagent` its own hidden environment and still makes the command available everywhere:
-
-```bash
-pipx install imagent-cli
-```
+If you run into any issues, see [INSTALL.md](INSTALL.md).
 
 To work on Imagent itself, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Then set it up (once). It checks Ollama (and installs it if needed), downloads the three models, locks them, downloads a small set of test pictures (23 MB, once) to check that your computer can read them, measures your computer and asks how many deleted pictures to remember (see below):
+Then set it up (once). It checks Ollama (and installs it if needed), downloads the three models, locks them, downloads a small set of test pictures (23 MB, once, deleted again after the check) to check that your computer can read them, measures your computer and asks how many deleted pictures to remember (see below):
 
 ```bash
 imagent setup
@@ -105,7 +103,7 @@ The copy has no GPU drivers, so an NVIDIA GPU is used only if its driver is alre
 
 ```bash
 imagent uninstall      # (or Uninstall in `imagent settings`) deletes the index, the data folder and the models Imagent downloaded (three confirmations), then asks whether to remove Imagent's own Ollama too
-pip uninstall imagent-cli  # removes the program itself
+uv tool uninstall imagent-cli  # removes the program itself (if installed with pip: pip uninstall imagent-cli)
 ```
 
 Your pictures, an Ollama you installed yourself and any model you had before Imagent are never touched. Imagent's own Ollama is removed only if you answer yes (the default is to keep it); you can delete its folder yourself at any time.
@@ -121,7 +119,7 @@ Your pictures, an Ollama you installed yourself and any model you had before Ima
 
 ## Contributing
 
-Bug reports and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md) for how to set up, run the tests and send a change. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md). Changes by version are in [CHANGELOG.md](CHANGELOG.md). To report a security problem, see [SECURITY.md](SECURITY.md).
+Bug reports and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md) for how to set up, run the tests and send a change. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md). To report a security problem, see [SECURITY.md](SECURITY.md).
 
 ## License
 

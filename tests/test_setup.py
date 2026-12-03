@@ -575,6 +575,38 @@ class AskAboutMemoryTests(unittest.TestCase):
         self.assertIs(calibrate.call_args.kwargs["on_out_of_memory"], setup._ask_about_memory)
 
 
+class TestPicturesAreRemovedTests(IsolatedHome):
+    def _run(self, **patches):
+        from imagent.image_processing import sample_pictures
+        def unpack(folder, *args):
+            folder.mkdir(parents=True)
+            (folder / "a.jpg").write_bytes(b"x")
+        with mock.patch.object(sample_pictures, "unpack", side_effect=patches.get("unpack", unpack)), \
+                mock.patch.object(sample_pictures, "make_extremes", return_value={}), \
+                mock.patch.object(sample_pictures, "check_pictures", return_value={"read": 1}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            setup.check_test_pictures()
+
+    def test_the_test_pictures_are_deleted_after_the_check(self):
+        self._run()
+        self.assertFalse((self.home / "test_pictures").exists())
+
+    def test_they_are_deleted_when_the_check_fails_too(self):
+        def broken(folder, *args):
+            folder.mkdir(parents=True)
+            (folder / "a.jpg").write_bytes(b"x")
+            raise OSError("disk full")
+        self._run(unpack=broken)
+        self.assertFalse((self.home / "test_pictures").exists())
+
+
+class FreeDiskSpaceUnitTests(unittest.TestCase):
+    def test_the_free_space_is_shown_in_the_unit_the_download_size_uses(self):
+        usage = SimpleNamespace(free=366_900_000_000)
+        with mock.patch.object(setup.shutil, "disk_usage", return_value=usage):
+            self.assertIn("Free disk space: 366.9 GB", setup.system_details())
+
+
 class KeepDeletedQuestionTests(IsolatedHome):
     """The question at the end of setup: how many deleted pictures Imagent remembers."""
 

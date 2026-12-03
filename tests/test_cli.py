@@ -8,7 +8,7 @@ import sys
 import unittest
 from unittest import mock
 
-from imagent import cli
+from imagent import cli, config
 from imagent.commands import delete, failed, forget, menu, scan, search, settings, setup, uninstall
 from imagent.commands import help as help_command
 from imagent.db.connection import DatabaseProblem
@@ -324,7 +324,18 @@ class NeedsSetupTests(IsolatedHome):
             set_model_settings(conn, SETTINGS)
         self.assertFalse(menu.needs_setup())
 
+    def test_asking_creates_neither_the_data_folder_nor_the_database(self):
+        self.assertTrue(menu.needs_setup())
+        self.assertFalse(self.home.exists())  # a command run after uninstall must not bring the folder back
+
+    def test_a_command_run_before_setup_leaves_nothing_behind(self):
+        with mock.patch.object(setup, "main"), mock.patch.object(setup, "say"), mock.patch.object(search, "main"):
+            cli.main(["search", "red"])
+        self.assertFalse(self.home.exists())
+
     def test_a_database_that_cannot_be_read_still_gets_the_menu(self):
+        self.home.mkdir()
+        config.DB_PATH.write_bytes(b"")  # there is a database file: it just cannot be read
         with mock.patch.object(menu, "init_db", side_effect=DatabaseProblem("damaged")):
             self.assertFalse(menu.needs_setup())
 

@@ -96,6 +96,28 @@ class PlanTests(IsolatedHome):
         self.assertEqual(plan["models_gone"], ["removed-already:latest"])
         self.assertEqual(plan["not_recorded"], ["theirs:latest"])
 
+    def test_a_locked_copy_is_counted_with_the_model_it_was_copied_from(self):
+        config.save_install_record({"ollama_models": ["ours:latest", "imagent-pin/ours:abc"]})
+        with mock.patch.object(uninstall, "_installed_models", return_value={"ours:latest": 5, "imagent-pin/ours:abc": 5}), \
+                mock.patch.object(uninstall, "_installed_digests", return_value={"ours:latest": "d1", "imagent-pin/ours:abc": "d1"}):
+            plan = uninstall.make_plan("http://x", {"locked_models": []})
+        self.assertEqual(len(plan["models"]), 2)  # both are removed
+        self.assertEqual(plan["models_size"], 5)  # but they take the space of one
+
+    def test_models_with_different_digests_are_all_counted(self):
+        config.save_install_record({"ollama_models": ["a:latest", "b:latest"]})
+        with mock.patch.object(uninstall, "_installed_models", return_value={"a:latest": 5, "b:latest": 7}), \
+                mock.patch.object(uninstall, "_installed_digests", return_value={"a:latest": "d1", "b:latest": "d2"}):
+            plan = uninstall.make_plan("http://x", {"locked_models": []})
+        self.assertEqual(plan["models_size"], 12)
+
+    def test_without_digests_every_model_is_counted(self):
+        config.save_install_record({"ollama_models": ["a:latest", "b:latest"]})
+        with mock.patch.object(uninstall, "_installed_models", return_value={"a:latest": 5, "b:latest": 7}), \
+                mock.patch.object(uninstall, "_installed_digests", return_value={}):
+            plan = uninstall.make_plan("http://x", {"locked_models": []})
+        self.assertEqual(plan["models_size"], 12)
+
     def test_an_unreachable_ollama_removes_no_model(self):
         config.save_install_record({"ollama_models": ["ours:latest"]})
         with mock.patch.object(uninstall, "_installed_models", return_value=None):
