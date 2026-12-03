@@ -7,55 +7,21 @@
 - **Cross-platform:** macOS, Linux and Windows.
 - **Wide format support:** JPG, PNG, WebP, HEIC/HEIF, BMP, TIFF, GIF and AVIF.
 
-## Requirements
-
-Python 3.11 or newer (tested on 3.11 to 3.14); check with `python3 --version` (Windows: `py --version`). The Python that comes with macOS and some Linux systems is older. On an older Python, `pip install imagent-cli` stops with `No matching distribution found for imagent-cli`, or says the package needs a different Python version; install a newer Python from [python.org](https://www.python.org/downloads/) (or Homebrew: `brew install python@3.13`) and use it, for example `python3.13 -m pip install imagent-cli`. You do not need to install [Ollama](https://ollama.com) yourself: setup installs its own copy for Imagent when the computer has none (see below).
-
 ## Install
+
+With uv (recommended):
+
+```bash
+uv tool install imagent-cli
+```
+
+With pip:
 
 ```bash
 pip install imagent-cli
 ```
 
-This adds the `imagent` command to your computer. If `pip` is not found, use `python3 -m pip install imagent-cli` (Windows: `py -m pip install imagent-cli`).
-
-If pip stops with `externally-managed-environment` (common with Homebrew Python on macOS and with recent Linux distributions, which do not allow installs into the system Python), install it with [pipx](https://pipx.pypa.io) instead, which gives `imagent` its own hidden environment and still makes the command available everywhere:
-
-```bash
-pipx install imagent-cli
-```
-
-### If pip is not installed
-
-Check with `python3 -m pip --version` (Windows: `py -m pip --version`). If it says `No module named pip`, install it for your system:
-
-**macOS.** Python from [python.org](https://www.python.org/downloads/) or Homebrew already includes pip. With Homebrew (install it from [brew.sh](https://brew.sh) first if `brew` is not found):
-
-```bash
-brew install python@3.13
-python3.13 -m pip --version
-```
-
-**Windows.** The installer from [python.org](https://www.python.org/downloads/windows/) includes pip. On its first screen, tick **Add python.exe to PATH**. Or from a terminal:
-
-```powershell
-winget install Python.Python.3.13
-```
-
-Open a new terminal afterwards, then check with `py -m pip --version`. If Python is already installed but pip is missing, run `py -m ensurepip --upgrade`.
-
-**Linux.** Install pip with your package manager:
-
-```bash
-sudo apt install python3-pip      # Debian, Ubuntu, Linux Mint
-sudo dnf install python3-pip      # Fedora, RHEL, CentOS
-sudo pacman -S python-pip         # Arch, Manjaro
-sudo zypper install python3-pip   # openSUSE
-```
-
-On Debian and Ubuntu you may also want `sudo apt install pipx` (then run `pipx ensurepath` and open a new terminal), since pip refuses to install into the system Python there (see `externally-managed-environment` above).
-
-On any system where Python is installed but pip is missing, `python3 -m ensurepip --upgrade` also works (Debian and Ubuntu disable it; use `apt` there).
+If you run into any issues, see [INSTALL.md](INSTALL.md).
 
 To work on Imagent itself, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -137,7 +103,7 @@ The copy has no GPU drivers, so an NVIDIA GPU is used only if its driver is alre
 
 ```bash
 imagent uninstall      # (or Uninstall in `imagent settings`) deletes the index, the data folder and the models Imagent downloaded (three confirmations), then asks whether to remove Imagent's own Ollama too
-pip uninstall imagent-cli  # removes the program itself
+uv tool uninstall imagent-cli  # removes the program itself (if installed with pip: pip uninstall imagent-cli)
 ```
 
 Your pictures, an Ollama you installed yourself and any model you had before Imagent are never touched. Imagent's own Ollama is removed only if you answer yes (the default is to keep it); you can delete its folder yourself at any time.
