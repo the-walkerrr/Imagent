@@ -5,7 +5,7 @@ Run by ``imagent uninstall``. It removes:
   * the Ollama models that setup downloaded or copied (listed in install_record.json); a model you already had
     before Imagent is never removed;
   * Imagent's data folder (the index database, config.json, logs);
-and, last, each program setup installed for Imagent (its own copy of Ollama, when the computer had none): for each one it describes
+and, last, each program setup installed for Imagent (its own copy of Ollama, when the computer had none or its Ollama was too old for the models): for each one it describes
 the program and asks whether to remove it too, and the answer is no unless you type y.
 It never touches your image files, any other Ollama model, or an Ollama you had before Imagent. The program itself is removed afterwards
 with ``pipx uninstall imagent-cli`` (a running program cannot remove itself), and the last message says so.
@@ -242,6 +242,14 @@ def nothing_to_remove(plan: dict) -> bool:
     return not (plan["data_dir"] or plan["models"])
 
 
+PIN_PREFIX = "imagent-pin/"  # the same as vlm.client.PIN_PREFIX (that module needs packages the uninstaller must not)
+
+
+def _shown(names: list[str]) -> list[str]:
+    """The model names to show: the copy of a model is left out, since the model itself is in the list."""
+    return [name for name in names if not name.startswith(PIN_PREFIX)]
+
+
 def show_plan(stats: dict, plan: dict) -> None:
     unknown = "unknown"
     width = 22  # the label column; values and folder paths start right after it
@@ -260,10 +268,10 @@ def show_plan(stats: dict, plan: dict) -> None:
     row("Storage used", _fmt_bytes(plan["data_size"] + plan["models_size"]))
     if plan["models_unreachable"]:
         print("\n  Could not reach Ollama, so these models will NOT be removed (remove them yourself with")
-        print("  `ollama rm <name>` on the computer where Ollama runs): " + ", ".join(plan["models_unreachable"]))
+        print("  `ollama rm <name>` on the computer where Ollama runs): " + ", ".join(_shown(plan["models_unreachable"])))
     if plan["not_recorded"]:
         print("\n  Not removed, because Imagent has no record of downloading them (you may have had them, or")
-        print("  they were downloaded before Imagent kept a record): " + ", ".join(plan["not_recorded"]))
+        print("  they were downloaded before Imagent kept a record): " + ", ".join(_shown(plan["not_recorded"])))
         print("  To remove one yourself: ollama rm <name>")
 
 
@@ -311,7 +319,8 @@ def delete_everything(plan: dict, base: str | None) -> list[str]:
     for name, _ in plan["models"]:
         try:
             _call(base, "DELETE", "/api/delete", {"model": name}, timeout=120)
-            print(f"  ✓ Removed the Ollama model {name}")
+            if not name.startswith(PIN_PREFIX):  # the copy of a model is removed without a word: the model is
+                print(f"  ✓ Removed the Ollama model {name}")
         except (urllib.error.URLError, OSError, ValueError) as exc:
             problems.append(f"Could not remove the Ollama model {name} ({exc}). Remove it with: ollama rm {name}")
     if plan["data_dir"]:

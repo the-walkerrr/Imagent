@@ -702,7 +702,7 @@ class ScanCommandTests(ScanBase):
 
     def test_scan_and_index_scans_the_folder_then_indexes_only_its_files(self):
         first, second = self._scan_two_folders()
-        with mock.patch.object(scan, "run") as run:
+        with mock.patch.object(scan, "run") as run, mock.patch.object(scan.sys.stdin, "isatty", return_value=False):  # no menu to answer
             import contextlib
             import io
             with contextlib.redirect_stdout(io.StringIO()) as out:
@@ -792,7 +792,8 @@ class ScanReportTests(ScanBase):
         import contextlib
         import io
         out = io.StringIO()
-        with contextlib.redirect_stdout(out), mock.patch.object(scan, "_ask_yes_no", return_value=False):
+        with contextlib.redirect_stdout(out), mock.patch.object(scan, "_ask_yes_no", return_value=False), \
+                mock.patch.object(scan.sys.stdin, "isatty", return_value=False):  # no menu to answer
             scan.add(str(folder))
         return out.getvalue()
 
@@ -836,7 +837,8 @@ class ScanReportTests(ScanBase):
         for no_color, bold in ((False, True), (True, False)):
             out = Terminal()
             with mock.patch.dict(os.environ, {"TERM": "xterm"}), contextlib.redirect_stdout(out), \
-                    mock.patch.object(scan.os, "system"), mock.patch.object(scan, "_ask_yes_no", return_value=False):
+                    mock.patch.object(scan.os, "system"), mock.patch.object(scan, "_ask_yes_no", return_value=False), \
+                    mock.patch.object(scan.sys.stdin, "isatty", return_value=False):  # no menu to answer
                 os.environ.pop("NO_COLOR", None)
                 if no_color:
                     os.environ["NO_COLOR"] = "1"
@@ -893,7 +895,7 @@ class ScanReportTests(ScanBase):
         import io
         out = io.StringIO()
         with contextlib.redirect_stdout(out), mock.patch.object(scan, "_ask_yes_no", return_value=True), \
-                mock.patch.object(scan, "run"):
+                mock.patch.object(scan, "run"), mock.patch.object(scan.sys.stdin, "isatty", return_value=False):  # no menu to answer
             scan.add(str(root))
         report = out.getvalue()
         self.assertIn("Deleted files   : 10\n", report)

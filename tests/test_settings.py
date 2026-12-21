@@ -174,7 +174,7 @@ class SettingsMenuTests(IsolatedHome):
         conn.close()
 
     def test_raising_the_number_asks_nothing_more(self):
-        self.run_menu(settings.KEEP_DELETED, 5000, settings.EXIT)
+        self.run_menu(settings.KEEP_DELETED, 2000, settings.EXIT)
         self.assertEqual(len(self.questions), 3)  # the menu, the number, the menu again
 
     def test_exit_changes_nothing(self):

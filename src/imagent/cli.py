@@ -50,9 +50,10 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser("settings", help="change how Imagent behaves, or uninstall it",
                         description="Open a menu to change how many deleted pictures Imagent remembers, and whether a search shows the summary or the full description. "
                                     "It also holds Uninstall.")
-    commands.add_parser("setup", help="choose the models and prepare this computer (once)",
+    setup = commands.add_parser("setup", help="choose the models and prepare this computer (once)",
                         description="Check Ollama, download and lock the three models, and measure this computer. "
                                     "Run it once after installing. Run again, it shows the models and restores a missing one.")
+    setup.add_argument("--replay", action="store_true", help=argparse.SUPPRESS)  # development: see the first-time setup again without losing the models
     commands.add_parser("help", help="explain each command briefly",
                         description="Explain each command briefly, with an example of how to run it.")
     commands.add_parser("uninstall", help="remove Imagent's data and models",
@@ -67,7 +68,7 @@ def _set_up_first() -> None:
     from imagent.commands import menu
     if menu.needs_setup():
         from imagent.commands import setup
-        setup.say("Imagent is not set up yet, so setup starts now.")
+        setup.say("\nImagent is not set up yet, so setup starts now.")
         run_cli(setup.main, cancelled=setup.CANCELLED)
 
 
@@ -84,8 +85,53 @@ def main(argv: list[str] | None = None) -> None:
     leave_a_gap()
 
 
+def _locked_model_names() -> dict | None:
+    """The models this computer is set up with, as setup's input boxes take them (the name a user types, not Imagent's pinned copy), or None if there are none."""
+    import sqlite3
+    try:
+        conn = sqlite3.connect(f"{config.DB_PATH.as_uri()}?mode=ro", uri=True, timeout=5)
+        try:
+            row = conn.execute("SELECT vlm_model, embedding_model, judge_model FROM model_settings WHERE id = 1").fetchone()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return None
+    if not row:
+        return None
+    pins = config.load_install_record().get("pinned_models")
+    pins = pins if isinstance(pins, dict) else {}
+    vlm, embedding, text = (pins.get(name, name) for name in row)
+    return {"vlm": vlm, "embedding": embedding, "text": text}
+
+
+def _replay_setup() -> None:
+    """Development: run setup as on a first install, against a throwaway data folder, so nothing already set up is touched.
+
+    The real data folder is left alone, and the Ollama program and models Imagent already downloaded (the tools folder) are reused,
+    so setup shows every step but downloads nothing. The model boxes start filled with the models already set up, so Enter is enough.
+    The throwaway folder is deleted when setup ends."""
+    import json
+    import shutil
+    import tempfile
+    from pathlib import Path
+    from imagent.commands import setup
+    models = _locked_model_names()  # read before the paths are switched
+    home = Path(tempfile.mkdtemp(prefix="imagent-replay-"))
+    if models:
+        (home / "config.json").write_text(json.dumps({setup.PENDING_MODELS_KEY: models}), encoding="utf-8")  # the same way an unfinished setup shows its models again
+    config.IMAGENT_HOME, config.DB_PATH, config.CONFIG_PATH = home, home / "imagent.db", home / "config.json"  # TOOLS_DIR stays: it was fixed at import
+    setup.say(f"Replaying setup with an empty data folder ({home}); your real one is untouched. Models already downloaded are reused.", "fg:ansimagenta")
+    try:
+        run_cli(setup.main, cancelled=setup.CANCELLED)
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
 def _run(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
+    if args.command == "setup" and args.replay:
+        _replay_setup()
+        return
     if args.command == "add" and not args.folder and sys.stdin.isatty():
         from imagent.pipeline import folder_picker
         folder_picker.start_listing()  # the folders are listed while setup (if it runs) and the user's typing go on

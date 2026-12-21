@@ -131,7 +131,7 @@ class SetupPinTests(IsolatedHome):
         settings, _, captured, _, say = self.download(client=client)
         self.assertEqual(captured["vlm"], "v:latest")
         self.assertEqual(captured["embedding"], "imagent-pin/e:abc123abc123")
-        self.assertTrue(any("Could not save a fixed copy of v:latest" in call.args[0] for call in say.call_args_list))
+        self.assertTrue(any("Could not lock the version of v:latest" in call.args[0] for call in say.call_args_list))
 
     def test_a_problem_with_a_copied_model_is_reported_under_the_name_the_user_typed(self):
         settings, rejected, _, _, _ = self.download(problems={"imagent-pin/v:vd": "is not a vision model."})

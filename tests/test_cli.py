@@ -208,13 +208,15 @@ class CommandLineTests(unittest.TestCase):
             self.assertIn(f"imagent {command}", out.getvalue())
 
     def test_help_is_styled_only_on_a_terminal_and_says_the_same_either_way(self):
-        plain = help_command.render()
+        with mock.patch.object(sys.stdout, "isatty", return_value=False):  # whatever the tests run in
+            plain = help_command.render()
         self.assertNotIn("\033[", plain)
         with mock.patch.object(sys.stdout, "isatty", return_value=True), mock.patch.dict(os.environ, {"TERM": "xterm"}):
             os.environ.pop("NO_COLOR", None)
             styled = help_command.render()
             os.environ["NO_COLOR"] = "1"
-            self.assertEqual(help_command.render(), plain)
+            with mock.patch.object(sys.stdout, "isatty", return_value=False):
+                self.assertEqual(help_command.render(), plain)
         self.assertIn("\033[", styled)
         self.assertEqual(re.sub(r"\033\[[0-9;]*m", "", styled), plain)
         self.assertIn(f"\033[{help_command.BOLD}mimagent search \"red car at night\" --full\033[0m", styled)
@@ -222,7 +224,8 @@ class CommandLineTests(unittest.TestCase):
     def test_help_table_fits_a_narrow_terminal_and_keeps_the_descriptions_in_the_right_column(self):
         right = " " * help_command.RIGHT
         for columns in (60, 80, 200):
-            with mock.patch.object(help_command.shutil, "get_terminal_size", return_value=os.terminal_size((columns, 24))):
+            with mock.patch.object(help_command.shutil, "get_terminal_size", return_value=os.terminal_size((columns, 24))), \
+                    mock.patch.object(sys.stdout, "isatty", return_value=False):  # unstyled: colour codes would count as width
                 table = [line for line in help_command.render().splitlines() if line.startswith(" ")]
             self.assertLessEqual(max(len(line) for line in table), min(columns - 1, help_command.WIDTH), columns)
             for line in table:  # a row of a table starts with a name, every other line of it sits in the right column
@@ -295,7 +298,7 @@ class CommandLineTests(unittest.TestCase):
 
     def test_a_command_ends_politely_when_it_is_cancelled(self):
         with mock.patch.object(menu, "needs_setup", return_value=False), mock.patch.object(search, "main", side_effect=KeyboardInterrupt), \
-                self.assertRaises(SystemExit) as stop:
+                mock.patch.object(sys.stdout, "isatty", return_value=False), self.assertRaises(SystemExit) as stop:  # on a terminal the message is printed instead
             cli.main(["search", "x"])
         self.assertIn("Search cancelled.", str(stop.exception.code))
 

@@ -4,6 +4,25 @@ Thank you for helping. Bug reports, fixes and ideas are all welcome.
 
 ## Set up
 
+With [uv](https://docs.astral.sh/uv/) (recommended). Install uv first if you do not have it (`uv --version` checks):
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh                              # macOS / Linux
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"   # Windows
+```
+
+Other ways to install uv (Homebrew, pip, WinGet) are in the [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/). Then:
+
+```bash
+git clone https://github.com/the-walkerrr/Imagent.git && cd Imagent
+uv venv --python 3.11                      # or any Python from 3.11 to 3.14; uv downloads it if missing
+source .venv/bin/activate                  # Windows: .venv\Scripts\activate
+uv pip install -e ".[dev]"
+git config core.hooksPath .githooks        # run the tests before every commit
+```
+
+Or with pip:
+
 ```bash
 git clone https://github.com/the-walkerrr/Imagent.git && cd Imagent
 python3 -m venv .venv
