@@ -744,6 +744,19 @@ class ScanCommandTests(ScanBase):
         run.assert_not_called()
         self.assertIn("Skipping indexing", report)
 
+    def test_scan_opens_the_main_menu_once_the_pictures_are_indexed_but_not_when_indexing_was_skipped(self):
+        self._scan_two_folders()
+        for answer, opened in ((True, True), (False, False)):
+            with mock.patch("imagent.commands.menu.open_after_indexing") as open_menu:
+                self._call(scan.main, answer=answer)
+            self.assertEqual(open_menu.called, opened)
+
+    def test_scan_opens_the_main_menu_when_nothing_was_pending(self):
+        self._index((self.work / "pictures").resolve(), ["a.png"])
+        with mock.patch("imagent.commands.menu.open_after_indexing") as open_menu:
+            self._call(scan.main)
+        open_menu.assert_called_once_with()
+
     def test_scan_does_not_ask_when_nothing_is_pending(self):
         root = (self.work / "pictures").resolve()
         self._index(root, ["a.png"])

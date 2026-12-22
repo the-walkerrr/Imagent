@@ -34,7 +34,7 @@ COMMANDS = [
     ("forget", "imagent forget",
      "When you delete a picture, Imagent keeps its description, so if the picture comes back it is not analysed again. This command erases those kept descriptions, after two confirmations. Your indexed pictures are not touched."),
     ("settings", "imagent settings",
-     "Change how many deleted pictures Imagent remembers, whether a search shows the one-line summary or the full description (add --full or --short to one search to change it just once), and how long the scan waits before it runs again by itself. Uninstall is here too."),
+     "Change how many deleted pictures Imagent remembers, whether a search shows the one-line summary or the full description (add --full or --short to one search to change it just once), and how long the scan waits before it runs again by itself. Forgetting the deleted pictures it remembers is here too (when it remembers some), and so is Uninstall."),
     ("setup", "imagent setup",
      "Check Ollama, download and lock the three models, and measure this computer. It runs by itself the first time it is needed; run it again to see or restore the models."),
     ("uninstall", "imagent uninstall",

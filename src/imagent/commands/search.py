@@ -19,7 +19,9 @@ Pipeline:
 All activity reads from the user-level database (``config.DB_PATH``).
 
 ``main`` is what ``imagent search`` runs. Given a query it answers it and ends. Without one it starts Ollama and loads
-the models once, then keeps asking for queries until the user types ``exit`` (or presses Ctrl+C), so later searches start at once.
+the models once, then keeps asking for queries until the user types ``exit`` (or presses Ctrl+D), so later searches start at once.
+When the search ends this way, or after a single query is answered, the main menu opens (terminal only) so the user can go on from there;
+Ctrl+C just cancels it, and a search that could not start does not open the menu.
 
 Each result shows its one-line summary, then its date, camera and size, then the full path of the file. With ``--full`` it shows
 the full description instead of the summary, and ``--short`` the summary; with neither, what was chosen in settings (the summary until then). On a terminal, a line that is too long continues under its own indent.
@@ -396,8 +398,14 @@ def _show_detail_hint() -> None:
     print("\n" + (f"\033[38;5;244m{DETAIL_HINT}\033[0m" if grey else DETAIL_HINT))  # a gap above, so it never touches the command typed
 
 
+def _open_menu() -> None:
+    """Open the main menu now the search has ended (terminal only; a script just ends)."""
+    from imagent.commands import menu  # imported here: the menu is not needed until a search ends
+    menu.open_after_indexing()
+
+
 def main(query: str = "", full: bool | None = None) -> None:
-    """Answer ``query`` and end; with no query, keep asking for queries until the user types ``exit``.
+    """Answer ``query`` and end; with no query, keep asking for queries until the user types ``exit``. Either way the main menu opens at the end.
 
     ``full`` True shows every result's full description, False its summary; None (the default) uses what was chosen in settings. A flag
     given on the command line always wins over the setting."""
@@ -411,6 +419,7 @@ def main(query: str = "", full: bool | None = None) -> None:
         return
     if query:
         _answer(query, session, full)
+        _open_menu()
         return
     colour = sys.stdout.isatty() and os.environ.get("TERM") != "dumb" and "NO_COLOR" not in os.environ
     title = "▌Enter your search query (type exit to quit):"
@@ -422,8 +431,10 @@ def main(query: str = "", full: bool | None = None) -> None:
         try:
             query = input().strip()
         except EOFError:  # Ctrl+D, or no terminal to type in
+            _open_menu()
             return
         if query.lower() in ("exit", "quit"):
+            _open_menu()
             return
         if not query:
             print('Type what you are looking for, for example: red car at night')

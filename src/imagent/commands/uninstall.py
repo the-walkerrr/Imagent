@@ -5,10 +5,10 @@ Run by ``imagent uninstall``. It removes:
   * the Ollama models that setup downloaded or copied (listed in install_record.json); a model you already had
     before Imagent is never removed;
   * Imagent's data folder (the index database, config.json, logs);
-and, last, each program setup installed for Imagent (its own copy of Ollama, when the computer had none or its Ollama was too old for the models): for each one it describes
-the program and asks whether to remove it too, and the answer is no unless you type y.
+and, last, each program setup installed for Imagent (its own copy of Ollama, when the computer had none or its Ollama was too old for the models): these are
+removed too, without asking. An Ollama that setup did not install is left alone, and nothing is said about it.
 It never touches your image files, any other Ollama model, or an Ollama you had before Imagent. The program itself is removed afterwards
-with ``pipx uninstall imagent-cli`` (a running program cannot remove itself), and the last message says so.
+with ``uv tool uninstall imagent-cli`` (or ``pip uninstall imagent-cli``) (a running program cannot remove itself), and the last message says so.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ from imagent.pipeline.locking import AlreadyRunning, single_instance
 DEFAULT_HOST = "http://localhost:11434"
 FINAL_CODE_LENGTH = 10
 CANCELLED = "Uninstall cancelled. Nothing was deleted."
-REMOVE_PROGRAM = "To finish, remove the program itself with: pipx uninstall imagent-cli   (or: pip uninstall imagent-cli, if you used pip)"
+REMOVE_PROGRAM = "To finish, remove the program itself with: uv tool uninstall imagent-cli   (or, if you used pip: pip uninstall imagent-cli)"
 
 
 # --- Sizes and numbers --------------------------------------------------------
@@ -266,6 +266,9 @@ def show_plan(stats: dict, plan: dict) -> None:
         print(f"  {' ' * width}{folder}")
     row("Total time analyzed", _fmt_duration(stats["analysis_ms"]) if stats["analysis_ms"] is not None else unknown)
     row("Storage used", _fmt_bytes(plan["data_size"] + plan["models_size"]))
+    for tool in plan["tools"]:
+        version = f" {tool['version']}" if tool["version"] else ""
+        row("Also removed", f"{tool['name']}{version}, which Imagent installed ({_fmt_bytes(_folder_size(tool['path']))})")
     if plan["models_unreachable"]:
         print("\n  Could not reach Ollama, so these models will NOT be removed (remove them yourself with")
         print("  `ollama rm <name>` on the computer where Ollama runs): " + ", ".join(_shown(plan["models_unreachable"])))
@@ -316,13 +319,15 @@ def _remove_tree(path: Path) -> bool:
 def delete_everything(plan: dict, base: str | None) -> list[str]:
     """Do the deleting, one step at a time, and return the problems (empty when everything went well)."""
     problems = []
+    removed = False
     for name, _ in plan["models"]:
         try:
             _call(base, "DELETE", "/api/delete", {"model": name}, timeout=120)
-            if not name.startswith(PIN_PREFIX):  # the copy of a model is removed without a word: the model is
-                print(f"  ✓ Removed the Ollama model {name}")
+            removed = removed or not name.startswith(PIN_PREFIX)  # the copy of a model is removed without a word: the model is
         except (urllib.error.URLError, OSError, ValueError) as exc:
             problems.append(f"Could not remove the Ollama model {name} ({exc}). Remove it with: ollama rm {name}")
+    if removed:
+        print("  ✓ Removed models")
     if plan["data_dir"]:
         if config.IMAGENT_HOME.name.lstrip(".").lower() != "imagent":  # (the folder is ~/.imagent) never delete a folder this program did not name itself
             problems.append("Did not delete the data folder: it is not named like Imagent's own folder.")
@@ -333,21 +338,17 @@ def delete_everything(plan: dict, base: str | None) -> list[str]:
     return problems
 
 
-# --- Programs setup installed (asked about last) -----------------------------------------
+# --- Programs setup installed (removed last) -----------------------------------------
 
-def offer_tool_removal(tools: list[dict]) -> list[str]:
-    """For each program setup installed, say what it is and ask whether to remove it too. Returns the problems.
+def remove_tools(tools: list[dict]) -> list[str]:
+    """Remove each program setup installed, without asking. Returns the problems.
 
-    Removing one is deleting its folder in the tools folder, so nothing else on the computer can be touched."""
+    Removing one is deleting its folder in the tools folder, so nothing else on the computer can be touched. A program setup did not
+    install is not in ``tools``, so it is never touched."""
     problems = []
     for tool in tools:
         path = tool["path"]
-        version = f" {tool['version']}" if tool["version"] else ""
-        print(f"\n  {_bold(tool['name'] + version)}: {tool['description']}")
-        print(f"  It takes {_fmt_bytes(_folder_size(path))} at {path}")
-        if input(f"  Remove {tool['name']} too? [y/N]: ").strip().lower() not in ("y", "yes"):
-            print(f"  {tool['name']} was kept. To remove it later, delete the folder {path}")
-        elif path.resolve().parent != config.TOOLS_DIR.resolve():  # never delete a folder outside the tools folder
+        if path.resolve().parent != config.TOOLS_DIR.resolve():  # never delete a folder outside the tools folder
             problems.append(f"Did not remove {tool['name']}: its folder is not inside Imagent's tools folder. Delete {path} yourself.")
         elif _remove_tree(path):
             print(f"  ✓ Removed {tool['name']}")
@@ -392,7 +393,7 @@ def main() -> None:
             print()
             problems = delete_everything(plan, base)
 
-    problems += offer_tool_removal(plan["tools"])  # after the block above, so a server started only for the models is stopped first
+    problems += remove_tools(plan["tools"])  # after the block above, so a server started only for the models is stopped first
 
     print()
     if problems:

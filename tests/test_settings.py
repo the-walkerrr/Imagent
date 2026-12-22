@@ -45,18 +45,20 @@ class PreferenceStorageTests(IsolatedHome):
 class ChoicesTests(unittest.TestCase):
     VALUES = {settings.KEEP_DELETED: 500, settings.SEARCH_DETAIL: "short", "remembered": 3}
 
-    def test_the_menu_lists_the_settings_then_exit_then_uninstall(self):
+    def test_the_menu_lists_the_settings_then_forget_when_something_is_remembered_then_exit_then_uninstall(self):
         values = [choice.value for choice in settings.choices(self.VALUES)]
-        self.assertEqual(values, [settings.KEEP_DELETED, settings.SEARCH_DETAIL, settings.EXIT, settings.UNINSTALL])
+        self.assertEqual(values, [settings.SEARCH_DETAIL, settings.KEEP_DELETED, settings.FORGET, settings.EXIT, settings.UNINSTALL])
+        values = [choice.value for choice in settings.choices({**self.VALUES, "remembered": 0})]
+        self.assertEqual(values, [settings.SEARCH_DETAIL, settings.KEEP_DELETED, settings.EXIT, settings.UNINSTALL])
 
     def test_each_entry_shows_the_value_now_in_place(self):
         titles = [choice.title for choice in settings.choices({**self.VALUES, settings.SEARCH_DETAIL: "full"})]
-        self.assertIn("Deleted pictures Imagent remembers: 500", titles)
-        self.assertIn("Search result detail: Full (the whole description)", titles)
+        self.assertIn(f"{'Remembered deleted pictures':<{settings.LABEL_WIDTH}}500", titles)
+        self.assertIn(f"{'Search result detail':<{settings.LABEL_WIDTH}}Full", titles)
 
     def test_a_question_not_answered_yet_is_said_so(self):
         titles = [choice.title for choice in settings.choices({**self.VALUES, settings.KEEP_DELETED: None})]
-        self.assertIn("Deleted pictures Imagent remembers: not chosen yet (none)", titles)
+        self.assertIn(f"{'Remembered deleted pictures':<{settings.LABEL_WIDTH}}not chosen yet", titles)
 
     def test_with_an_unreadable_database_uninstall_is_still_offered(self):
         self.assertEqual([choice.value for choice in settings.choices(None)], [settings.EXIT, settings.UNINSTALL])

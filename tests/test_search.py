@@ -31,6 +31,7 @@ class SearchTests(IsolatedHome):
             ("embed_search_text", mock.Mock(return_value=[1.0, 0.0, 0.0])),
             ("understand_query", mock.Mock(return_value=SimpleNamespace(hypothetical_description="a hypothetical image"))),
             ("SearchProgress", mock.MagicMock()),
+            ("_open_menu", mock.Mock()),
         ):
             patcher = mock.patch.object(search, target, replacement)
             patcher.start()
@@ -126,6 +127,29 @@ class SearchTests(IsolatedHome):
     def test_no_terminal_ends_the_session_quietly(self):
         with mock.patch("builtins.input", side_effect=EOFError):
             search.main()
+        search._open_menu.assert_called_once_with()
+
+    def test_typing_exit_opens_the_main_menu(self):
+        with mock.patch("builtins.input", side_effect=["first", "exit"]), contextlib.redirect_stdout(io.StringIO()):
+            search.main()
+        search._open_menu.assert_called_once_with()
+
+    def test_a_single_query_opens_the_main_menu_when_it_is_answered(self):
+        with mock.patch("builtins.input"), contextlib.redirect_stdout(io.StringIO()):
+            search.main("red car")
+        search._open_menu.assert_called_once_with()
+
+    def test_ctrl_c_during_the_session_does_not_open_the_menu(self):
+        with mock.patch("builtins.input", side_effect=KeyboardInterrupt), contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(KeyboardInterrupt):
+                search.main()
+        search._open_menu.assert_not_called()
+
+    def test_a_search_that_cannot_start_does_not_open_the_menu(self):
+        with mock.patch.object(search, "check_ready", side_effect=search.NotReady("x")), mock.patch("builtins.input"):
+            with self.assertRaises(SystemExit):
+                search.main("anything")
+        search._open_menu.assert_not_called()
 
     def test_a_search_that_cannot_start_ends_the_session(self):
         with mock.patch.object(search, "check_ready", side_effect=search.NotReady("Run the installer")), \

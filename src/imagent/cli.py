@@ -10,7 +10,7 @@ import argparse
 import sys
 
 from imagent import config
-from imagent.pipeline.console import leave_a_gap, run_cli
+from imagent.pipeline.console import leave_a_gap, make_output_safe, run_cli
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -127,8 +127,18 @@ def _replay_setup() -> None:
         shutil.rmtree(home, ignore_errors=True)
 
 
+def _show_header() -> None:
+    """The IMAGENT banner, printed once here, before the command or the menu runs, so nothing that runs later (the menu that opens at the end of a
+    scan or of setup) prints it again. Not when the output is not a terminal: a script reads the command's output, not a banner."""
+    if sys.stdout.isatty():
+        from imagent.commands import menu
+        make_output_safe()
+        menu.show_header()
+
+
 def _run(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
+    _show_header()
     if args.command == "setup" and args.replay:
         _replay_setup()
         return

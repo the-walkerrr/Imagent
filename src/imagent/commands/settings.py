@@ -8,6 +8,7 @@ setting never chosen uses its default from ``config.py``:
     oldest ones, so it asks first;
   - whether a search shows the one-line summary or the full description of each picture (``imagent search --full`` / ``--short`` change it
     for one search).
+  - "Forget the N deleted pictures Imagent remembers" (``imagent forget``, with its two confirmations), only offered when it remembers some.
 "Uninstall Imagent" is here too. It is offered even when the database cannot be read, as the damage may be why the user is uninstalling.
 The models and the measurements of this computer are not settings: they are locked at setup.
 """
@@ -28,10 +29,12 @@ from imagent.pipeline.console import make_output_safe, run_cli
 CANCELLED = "Settings closed."
 KEEP_DELETED = "keep_deleted"
 SEARCH_DETAIL = "search_detail"
+FORGET = "forget"
 UNINSTALL = "uninstall"
 EXIT = "exit"
 
 NOTE_STYLE = questionary.Style([*STYLE.style_rules, ("separator", "fg:#808080")])  # a fixed mid grey, as the terminal's "bright black" can look like normal text
+LABEL_WIDTH = 30  # the setting names are padded to this, so their values line up in a column
 SEARCH_DETAIL_SHOWS = {"short": "the one-line summary", "full": "the whole description"}
 
 
@@ -55,8 +58,10 @@ def choices(values: dict | None) -> list:
     rows = []
     if values is not None:
         keep = values[KEEP_DELETED]
-        rows = [(f"Deleted pictures Imagent remembers: {'not chosen yet (none)' if keep is None else keep}", KEEP_DELETED),
-                (f"Search result detail: {values[SEARCH_DETAIL].capitalize()} ({SEARCH_DETAIL_SHOWS[values[SEARCH_DETAIL]]})", SEARCH_DETAIL)]
+        rows = [(f"{'Search result detail':<{LABEL_WIDTH}}{values[SEARCH_DETAIL].capitalize()}", SEARCH_DETAIL),
+                (f"{'Remembered deleted pictures':<{LABEL_WIDTH}}{'not chosen yet' if keep is None else keep}", KEEP_DELETED)]
+        if values["remembered"]:
+            rows.append((f"{'Forget remembered picture(s)':<{LABEL_WIDTH}}{values['remembered']}", FORGET))
     return [questionary.Choice(title, value=value) for title, value in rows + [("Exit", EXIT)]] + [
         questionary.Choice([("fg:ansired", "Uninstall Imagent")], value=UNINSTALL)]
 
@@ -110,14 +115,25 @@ def change_keep_deleted(values: dict) -> None:
 def change_search_detail(values: dict) -> None:
     new = _select("What should a search show for each picture?",
                   [questionary.Choice(f"{detail.capitalize()}: {SEARCH_DETAIL_SHOWS[detail]}", value=detail) for detail in config.SEARCH_DETAILS]
-                  + [questionary.Choice("Exit", value=EXIT)], default=values[SEARCH_DETAIL])
+                  + [questionary.Choice("Exit", value=EXIT)], default=values[SEARCH_DETAIL],
+                  note="For a single search, add --short or --full to override this.\nExample: imagent search \"red car\" --full")
     if new == EXIT:  # nothing is changed
         return
     _save(set_search_detail, new)
     _done(f"A search shows {SEARCH_DETAIL_SHOWS[new]} of each picture.")
 
 
-CHANGES = {KEEP_DELETED: change_keep_deleted, SEARCH_DETAIL: change_search_detail}
+def forget_remembered(values: dict) -> None:
+    """Run ``imagent forget`` here; whatever it ends with (done, cancelled, refused) is said, and the settings menu stays open."""
+    from imagent.commands import forget
+    try:
+        run_cli(forget.main, cancelled=forget.CANCELLED)
+    except SystemExit as exc:
+        if isinstance(exc.code, str):
+            questionary.print(exc.code)
+
+
+CHANGES = {KEEP_DELETED: change_keep_deleted, SEARCH_DETAIL: change_search_detail, FORGET: forget_remembered}
 
 
 def main() -> None:

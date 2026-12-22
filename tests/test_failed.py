@@ -60,6 +60,15 @@ class FailedImagesReportTests(IsolatedHome):
         titles = [choice.title for choice in menu.choices(2)]
         self.assertIn("Show the 2 image(s) that could not be indexed", titles)
 
+    def test_adding_and_deleting_folders_live_under_manage_folders(self):
+        main = [choice.value for choice in menu.choices(0, folders=True, indexed=True)]
+        self.assertIn(menu.MANAGE_FOLDERS[1], main)
+        self.assertNotIn(menu.ADD_FOLDER[1], main)
+        self.assertNotIn(menu.DELETE_FOLDER[1], main)
+        self.assertEqual([choice.value for choice in menu.folder_choices(True)], [menu.ADD_FOLDER[1], menu.DELETE_FOLDER[1], menu.BACK])
+        self.assertEqual([choice.value for choice in menu.folder_choices(False)], [menu.ADD_FOLDER[1], menu.BACK])  # nothing to delete yet
+        self.assertEqual(menu.MANAGE_FOLDERS[1] in [choice.value for choice in menu.choices(0, folders=False)], True)
+
     def test_the_menu_counts_what_the_report_lists(self):
         self.assertEqual(menu.failed_count(), 0)
         with self.conn:

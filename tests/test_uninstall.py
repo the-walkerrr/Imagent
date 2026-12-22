@@ -322,7 +322,7 @@ class MainTests(IsolatedHome):
             code, out = self.run_main(["yes", "0", CODE])
         self.assertEqual(code, 0)
         self.assertFalse(data.exists())
-        self.assertIn("pipx uninstall imagent-cli", out)
+        self.assertIn("uv tool uninstall imagent-cli", out)
 
     def main_with_a_tool(self, answers, installed=True):
         """Run main() with Imagent's data and, when ``installed``, its own Ollama (with a file in it, like the real one has)."""
@@ -339,21 +339,13 @@ class MainTests(IsolatedHome):
                 mock.patch.object(uninstall, "make_final_code", return_value=CODE):
             return self.run_main(answers)
 
-    def test_each_tool_is_described_and_asked_about_after_the_data_is_gone(self):
-        code, out = self.main_with_a_tool(["yes", "0", CODE, "y"])
+    def test_the_tool_setup_installed_is_removed_after_the_data_without_asking(self):
+        code, out = self.main_with_a_tool(["yes", "0", CODE])
         self.assertEqual(code, 0)
-        self.assertIn("Ollama 0.40.17: Runs the AI models.", out)
-        self.assertEqual(len(self.questions), 4)  # three confirmations, then the question about Ollama
-        self.assertIn("Remove Ollama too? [y/N]", self.questions[-1])
-        self.assertLess(out.index("Deleted the data folder"), out.index("Ollama 0.40.17"))
-        self.assertIn("Removed Ollama", out)
+        self.assertEqual(len(self.questions), 3)  # the three confirmations, and nothing about Ollama
+        self.assertIn("Also removed", out)  # the plan said so before the confirmations
+        self.assertLess(out.index("Deleted the data folder"), out.index("Removed Ollama"))
         self.assertFalse(self.tools.exists())  # the folder and the then-empty tools folder
-
-    def test_the_default_answer_keeps_the_tool_and_says_where_it_is(self):
-        code, out = self.main_with_a_tool(["yes", "0", CODE, ""])
-        self.assertEqual(code, 0)
-        self.assertTrue((self.tools / "ollama" / "program" / "ollama").exists())
-        self.assertIn(f"Ollama was kept. To remove it later, delete the folder {self.tools / 'ollama'}", out)
 
     def test_declining_the_confirmations_never_gets_as_far_as_the_tools(self):
         code, out = self.main_with_a_tool(["no"])
@@ -366,11 +358,12 @@ class MainTests(IsolatedHome):
         self.assertEqual(code, 0)
         self.assertEqual(len(self.questions), 3)
 
-    def test_a_kept_tool_is_offered_again_by_a_later_uninstall_even_with_no_data_left(self):
+    def test_a_tool_left_by_an_earlier_uninstall_is_removed_without_asking_even_with_no_data_left(self):
         (self.tools / "ollama").mkdir(parents=True)
         config.save_tool_info(self.tools / "ollama", "Ollama", "Runs the AI models.", "0.40.17")
-        code, out = self.run_main_with_nothing_else(["y"])
+        code, out = self.run_main_with_nothing_else([])
         self.assertEqual(code, 0)
+        self.assertEqual(self.questions, [])
         self.assertIn("already removed", out)
         self.assertIn("Removed Ollama", out)
         self.assertFalse(self.tools.exists())
@@ -384,8 +377,8 @@ class MainTests(IsolatedHome):
         elsewhere.mkdir()
         (elsewhere / "keep.txt").write_text("mine")
         tool = {"name": "Ollama", "description": "", "version": "", "path": elsewhere}
-        with mock.patch("builtins.input", return_value="y"), contextlib.redirect_stdout(io.StringIO()):
-            problems = uninstall.offer_tool_removal([tool])
+        with contextlib.redirect_stdout(io.StringIO()):
+            problems = uninstall.remove_tools([tool])
         self.assertTrue((elsewhere / "keep.txt").exists())
         self.assertEqual(len(problems), 1)
 
@@ -396,7 +389,7 @@ class MainTests(IsolatedHome):
             with mock.patch.object(sys, "stdin", stdin), contextlib.redirect_stdout(io.StringIO()) as out:
                 uninstall.main()
         self.assertIn("Nothing to uninstall", out.getvalue())
-        self.assertIn("pipx uninstall imagent-cli", out.getvalue())
+        self.assertIn("uv tool uninstall imagent-cli", out.getvalue())
 
 
 if __name__ == "__main__":

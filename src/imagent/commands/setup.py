@@ -886,7 +886,7 @@ def review_models(vlm: str, embedding: str, text_model: str, local: bool):
                                disabled=None if enough_space else "not enough disk space"),
             questionary.Choice("○ ← Go back and change the models", value="back"),
         ],
-        qmark=QMARK, pointer=POINTER, style=STYLE,
+        qmark=QMARK, pointer=POINTER, instruction=" ", style=STYLE,
     ))
     return choice == "go", missing
 
@@ -1021,7 +1021,7 @@ def _ask_about_memory(edge: int, model_bytes: int | None, free_bytes: int | None
             questionary.Choice("○ Continue with smaller pictures", value="smaller"),
             questionary.Choice("○ Stop setup", value="stop"),
         ],
-        qmark=QMARK, pointer=POINTER, style=STYLE,
+        qmark=QMARK, pointer=POINTER, instruction=" ", style=STYLE,
     ))
     if choice == "stop":
         sys.exit(f"\n{INDENT}Setup stopped. Close programs you do not need, then run {app_config.SETUP_COMMAND} again.")
@@ -1405,7 +1405,7 @@ def manage_models(settings: dict, host: str) -> None:
                 return  # nothing to fix: nothing to ask
             action, name = ask(questionary.select(
                 "What would you like to do?", choices=choices, default=choices[0].value,
-                qmark=QMARK, pointer=POINTER, style=STYLE))
+                qmark=QMARK, pointer=POINTER, instruction=" ", style=STYLE))
             _erase_last_line()
 
             _reinstall(client, name)
@@ -1479,7 +1479,7 @@ def ask_keep_deleted() -> int:
     choices = [questionary.Choice(keep_deleted_label(number), value=number) for number in KEEP_DELETED_CHOICES]
     question = questionary.select(
         "How many deleted pictures should Imagent remember?", choices=choices,
-        default=next(c for c in choices if c.value == KEEP_DELETED_DEFAULT), qmark=QMARK, pointer=POINTER, style=STYLE,
+        default=next(c for c in choices if c.value == KEEP_DELETED_DEFAULT), qmark=QMARK, pointer=POINTER, instruction=" ", style=STYLE,
     )
     # questionary also marks the default as "selected", which the style underlines for good. Keep only the pointer on it.
     control = next(w.content for w in question.application.layout.find_all_windows() if hasattr(w.content, "selected_options"))

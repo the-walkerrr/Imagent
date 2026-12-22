@@ -5,7 +5,8 @@ imagent/commands/after_add.py — What to do after a folder was added: a menu th
 Shown by ``imagent add`` (and by ``imagent scan`` when no folder was added yet) when there is a terminal to answer in. The folder
 has only been added, nothing is scanned yet. From here the user can add another folder, scan and index the folder just added, scan every
 folder and index what is pending (as ``imagent scan`` does), delete folders (as ``imagent delete`` does) or search the pictures (once some are indexed).
-A choice that ends with a message or Ctrl+C brings the user back to the menu instead of ending the program.
+A choice that ends with a message or Ctrl+C brings the user back to the menu instead of ending the program. A scan that ends with the pictures
+indexed closes this menu and opens the main menu instead.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from pathlib import Path
 
 import questionary
 
-from imagent.commands import delete, scan, search
+from imagent.commands import delete, menu, scan, search
 from imagent.commands.menu import STYLE, has_indexed_images
 from imagent.os_specific.files import comparable_path
 
@@ -45,11 +46,11 @@ def _attempt(action):
     return None
 
 
-def _scan_all() -> None:
-    if not scan.added_folders():  # scan.main would ask for a folder to add, which would open this menu again inside itself
+def _scan_all() -> bool:
+    if not scan.added_folders():  # scan.scan_everything would ask for a folder to add, which would open this menu again inside itself
         print("No folders have been added, so there is nothing to scan.")
-        return
-    scan.main()
+        return False
+    return scan.scan_everything()
 
 
 def _is_added(folder: Path) -> bool:
@@ -72,10 +73,10 @@ def run(folder: Path) -> None:
             return
         if choice == ADD:
             current = _attempt(scan.add_folder) or current
-        elif choice == SCAN_THIS:
-            _attempt(lambda: scan.scan_and_index(current))
-        elif choice == SCAN_ALL:
-            _attempt(_scan_all)
+        elif choice in (SCAN_THIS, SCAN_ALL):
+            if _attempt(lambda: scan.scan_and_index(current) if choice == SCAN_THIS else _scan_all()):
+                menu.open_after_indexing()  # runs the command picked there and ends the program, or returns on Exit
+                return
         elif choice == DELETE:
             _attempt(lambda: delete.main([]))
         elif choice == SEARCH:

@@ -22,7 +22,8 @@ class MenuTests(IsolatedHome):
             menus.append([(choice.title, choice.value) for choice in kwargs["choices"] if not isinstance(choice, after_add.questionary.Separator)])
             return mock.Mock(ask=lambda: answers.pop(0))
 
-        mocks = {name: mock.Mock() for name in ("add_folder", "scan_and_index", "main", "delete", "search")}
+        mocks = {name: mock.Mock() for name in ("add_folder", "scan_and_index", "scan_everything", "delete", "search", "open_menu")}
+        mocks["scan_and_index"].return_value = mocks["scan_everything"].return_value = False  # a scan that did not end with the pictures indexed
         for name, value in patches.items():
             mocks[name] = value
         with mock.patch.object(after_add.questionary, "select", side_effect=select), \
@@ -30,7 +31,8 @@ class MenuTests(IsolatedHome):
                 mock.patch.object(after_add.scan, "added_folders", return_value=list(added)), \
                 mock.patch.object(after_add.scan, "add_folder", mocks["add_folder"]), \
                 mock.patch.object(after_add.scan, "scan_and_index", mocks["scan_and_index"]), \
-                mock.patch.object(after_add.scan, "main", mocks["main"]), \
+                mock.patch.object(after_add.scan, "scan_everything", mocks["scan_everything"]), \
+                mock.patch.object(after_add.menu, "open_after_indexing", mocks["open_menu"]), \
                 mock.patch.object(after_add.delete, "main", mocks["delete"]), \
                 mock.patch.object(after_add.search, "main", mocks["search"]), \
                 contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
@@ -55,13 +57,14 @@ class MenuTests(IsolatedHome):
     def test_exit_ends_the_menu_and_runs_nothing(self):
         ran = self.run_menu([after_add.EXIT])
         self.assertEqual(len(ran["menus"]), 1)
-        for name in ("add_folder", "scan_and_index", "main", "delete", "search"):
+        for name in ("add_folder", "scan_and_index", "scan_everything", "delete", "search", "open_menu"):
             ran[name].assert_not_called()
 
     def test_each_choice_runs_its_command_and_the_menu_comes_back(self):
         ran = self.run_menu([after_add.SCAN_THIS, after_add.SCAN_ALL, after_add.DELETE, after_add.SEARCH, after_add.EXIT])
         ran["scan_and_index"].assert_called_once_with(FOLDER)
-        ran["main"].assert_called_once_with()
+        ran["scan_everything"].assert_called_once_with()
+        ran["open_menu"].assert_not_called()
         ran["delete"].assert_called_once_with([])
         ran["search"].assert_called_once_with()
         self.assertEqual(len(ran["menus"]), 5)
@@ -100,8 +103,20 @@ class MenuTests(IsolatedHome):
 
     def test_scanning_everything_with_no_folder_added_says_so_instead_of_asking_for_one(self):
         ran = self.run_menu([after_add.SCAN_ALL, after_add.EXIT], added=())
-        ran["main"].assert_not_called()
+        ran["scan_everything"].assert_not_called()
         self.assertIn("nothing to scan", ran["out"])
+
+    def test_a_scan_that_indexed_the_pictures_opens_the_main_menu_instead_of_coming_back(self):
+        for choice, name in ((after_add.SCAN_THIS, "scan_and_index"), (after_add.SCAN_ALL, "scan_everything")):
+            done = mock.Mock(return_value=True)
+            ran = self.run_menu([choice, after_add.ADD], **{name: done})
+            ran["open_menu"].assert_called_once_with()
+            self.assertEqual(len(ran["menus"]), 1)  # this menu was not shown again
+
+    def test_a_scan_that_ended_with_a_message_does_not_open_the_main_menu(self):
+        ran = self.run_menu([after_add.SCAN_THIS, after_add.EXIT], scan_and_index=mock.Mock(side_effect=SystemExit("Indexing is already running.")))
+        ran["open_menu"].assert_not_called()
+        self.assertEqual(len(ran["menus"]), 2)
 
     def test_a_command_that_ends_with_a_message_or_ctrl_c_brings_the_menu_back(self):
         for error, shown in ((SystemExit("Nothing was deleted."), "Nothing was deleted."), (KeyboardInterrupt(), "Cancelled.")):
