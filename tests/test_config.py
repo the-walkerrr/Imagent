@@ -147,6 +147,38 @@ class OllamaProgramTests(IsolatedHome):
             own = self.install_program("ollama") if os.name != "nt" else self.install_program("ollama.exe")
             self.assertEqual(config.ollama_binary(), own)
 
+    def program_name(self):
+        return "ollama.exe" if os.name == "nt" else "ollama"
+
+    def test_the_ollama_setup_chose_is_the_one_that_runs_even_when_the_other_is_here_too(self):
+        own = self.install_program(self.program_name())
+        with mock.patch.object(config.shutil, "which", return_value="/usr/bin/ollama"):
+            config.save_config({"ollama_runtime": "system"})
+            self.assertEqual((config.ollama_runtime(), config.uses_private_ollama(), config.ollama_binary()), ("system", False, "/usr/bin/ollama"))
+            config.save_config({"ollama_runtime": "private"})
+            self.assertEqual((config.ollama_runtime(), config.uses_private_ollama(), config.ollama_binary()), ("private", True, own))
+
+    def test_an_unknown_or_broken_choice_reads_as_none_chosen_and_imagents_own_copy_wins_as_before(self):
+        own = self.install_program(self.program_name())
+        with mock.patch.object(config.shutil, "which", return_value="/usr/bin/ollama"):
+            for saved in ({}, {"ollama_runtime": "cloud"}, {"ollama_runtime": 3}):
+                config.save_config(saved)
+                self.assertEqual((config.ollama_runtime(), config.uses_private_ollama(), config.ollama_binary()), ("", True, own))
+
+    def test_a_private_choice_without_the_program_has_no_program_and_a_system_choice_never_gets_imagents_folders(self):
+        config.save_config({"ollama_runtime": "private"})
+        with mock.patch.object(config.shutil, "which", return_value="/usr/bin/ollama"):
+            self.assertIsNone(config.ollama_binary())  # never the user's Ollama by mistake: its models are somewhere else
+        self.install_program(self.program_name())
+        config.save_config({"ollama_runtime": "system"})
+        self.assertNotIn("OLLAMA_MODELS", config.ollama_environment("localhost"))  # the user's own Ollama keeps its own folders
+        config.save_config({"ollama_runtime": "private"})
+        self.assertEqual(config.ollama_environment("localhost")["OLLAMA_MODELS"], str(config.OLLAMA_DIR / "models"))
+
+    def test_imagents_own_address_is_not_the_one_ollama_listens_on_by_default(self):
+        self.assertNotIn(":11434", config.PRIVATE_OLLAMA_HOST)
+        self.assertIn("127.0.0.1", config.PRIVATE_OLLAMA_HOST)  # on this computer only
+
     def test_the_server_gets_the_models_folder_only_when_the_program_is_imagents_own(self):
         self.assertIsNone(config.ollama_environment(None))
         self.assertEqual(config.ollama_environment("localhost")["OLLAMA_HOST"], "localhost")

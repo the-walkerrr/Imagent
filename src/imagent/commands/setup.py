@@ -1,8 +1,9 @@
 """
-imagent/commands/setup.py — First-run setup (``imagent setup``): show system details, load the text-reading engine, check
-Ollama, collect and verify the model names, save a fixed copy of each model, then lock them in the Imagent database.
-Ollama is only fixed after you agree. The models cannot be changed afterwards; running this again only shows their status and
-reinstalls a missing one. Starts Ollama only temporarily, to download the models.
+imagent/commands/setup.py — First-run setup (``imagent setup``): collect and verify the model names, choose which Ollama runs them
+(the user's own, or Imagent's own copy when theirs is missing or too old for a model), download the models, save a fixed copy of
+each, lock them in the Imagent database, then load the text-reading engine and check the test pictures. The models cannot be
+changed afterwards; running this again only shows their status and reinstalls a missing one. Starts Ollama only temporarily, to
+download the models.
 """
 
 from __future__ import annotations
@@ -18,7 +19,6 @@ import sqlite3
 import subprocess
 import sys
 import tarfile
-import time
 import urllib.error
 import urllib.request
 import zipfile
@@ -39,15 +39,17 @@ CANCELLED = "Setup cancelled. Run it again any time."
 MODEL_NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*(:[A-Za-z0-9._-]+)?$")
 REGISTRY = "https://registry.ollama.ai/v2"
 MANIFEST_ACCEPT = "application/vnd.docker.distribution.manifest.v2+json"
-KEEP_DELETED_CHOICES = (0, 100, 500, 1000, 2000, 5000)  # how many deleted pictures to remember (0: none), offered at the end of setup and in settings
+KEEP_DELETED_CHOICES = (0, 100, 500, 1000, 2000)  # how many deleted pictures to remember (0: none), offered at the end of setup and in settings
 KEEP_DELETED_DEFAULT = 500
 RED = "fg:ansibrightred"
 INDENT = "  "  # left padding for everything under a step heading
 QMARK = INDENT + "?"
 POINTER = INDENT + "»"
+CHECKING_LINE = INDENT + "Checking models…"  # the one line shown while the models are checked and this computer is measured
+SETUP_LINE = INDENT + "Setting up Imagent…"  # the one line shown while the OCR engine and Ollama are being prepared
 
 ASK_AI = "Not sure? Ask AI. Copy the prompt and give it to your favorite LLM."
-COPIED = "✓ Prompt copied to clipboard. Paste it into your favorite LLM. (Select again to copy once more)"
+COPIED = "✓ Prompt copied to clipboard. Paste it into your favorite LLM."
 PASTE_SET = "Paste the AI's answer: one set of three models (vision, text, embedding)."
 
 STYLE = questionary.Style([
@@ -281,14 +283,17 @@ def offer_prompt_copy(failed: dict | None = None) -> bool:
 
 def prepare_ocr() -> None:
     """Load the OCR engine now. Its models come with the package, so nothing is downloaded, and Imagent never needs the internet once set up."""
-    say("Loading the text-reading (OCR) engine…")
+    loader = SearchProgress()
+    loader.step(SETUP_LINE)
     try:
         from imagent.image_processing.ocr import check_available
         check_available()
     except Exception as exc:
+        loader.close()
         fail(f"The text-reading (OCR) engine could not be loaded ({type(exc).__name__}: {exc}). "
              f"Run {app_config.SETUP_COMMAND} again; if it keeps failing, reinstall Imagent (pipx reinstall imagent).")
-    say("✓ Text reading is ready.", "fg:green")
+    finally:
+        loader.close()
 
 
 # --- Step 2: Ollama -----------------------------------------------------------
@@ -325,22 +330,18 @@ def _download_file(url: str, target: Path) -> str:
     digest = hashlib.sha256()
     request = urllib.request.Request(url, headers={"User-Agent": "imagent"})
     loader = SearchProgress()  # keeps spinning while the server is slow to answer
-    loader.step(f"{INDENT}Downloading Ollama")
+    loader.step(SETUP_LINE)
     try:
         with urllib.request.urlopen(request, timeout=60) as response, open(target, "wb") as out:
             total = int(response.headers.get("Content-Length") or 0)
             free = shutil.disk_usage(target.parent).free
             if total and free < total:
                 raise OllamaInstallError(f"There is not enough free disk space: the download is {_fmt_bytes(total)} and {_fmt_bytes(free)} is free.")
-            done, shown = 0, 0.0
+            done = 0
             while chunk := response.read(1 << 20):
                 out.write(chunk)
                 digest.update(chunk)
                 done += len(chunk)
-                if time.monotonic() - shown >= 0.25:
-                    shown = time.monotonic()
-                    share = f"  {done * 100 // total}%  ({_fmt_bytes(done)} of {_fmt_bytes(total)})" if total else f"  {_fmt_bytes(done)}"
-                    loader.step(f"{INDENT}Downloading Ollama{share}")
     finally:
         loader.close()
     return digest.hexdigest()
@@ -451,20 +452,12 @@ def install_ollama() -> None:
         downloads = app_config.ollama_downloads(manifest.read_text(encoding="utf-8", errors="replace"), tuple(extras))
         if not downloads:
             raise OllamaInstallError(f"Ollama {app_config.OLLAMA_VERSION} has no build for this computer ({platform.system()} on {platform.machine()}).")
-        files = {file_name for _, file_name, _ in downloads}
-        for extra, purpose in extras.items():
-            stem = f"{app_config.ollama_build_prefix()}-{extra}"
-            if any(stem + ending in files for ending in app_config.OLLAMA_ARCHIVE_ENDINGS):
-                say(f"This computer has {purpose}, so the extra files for it are installed too.")
-            else:
-                say(f"This computer has {purpose}, but Ollama {app_config.OLLAMA_VERSION} has no extra files for it, so it may not be used.",
-                    "fg:ansimagenta")
         for url, file_name, expected in downloads:
             archive = root / file_name
             _remove(archive)
             if _download_file(url, archive) != expected:
                 raise OllamaInstallError("The download is not the file Ollama published (its checksum is different).")
-            loader.step(f"{INDENT}Unpacking Ollama")
+            loader.step(SETUP_LINE)
             _unpack(archive, partial)  # the extra files go over the build, into the same folder
             _remove(archive)
             loader.close()
@@ -474,7 +467,7 @@ def install_ollama() -> None:
         binary = app_config.private_ollama_binary()
         if binary is None:
             raise OllamaInstallError("The download does not contain the `ollama` program.")
-        loader.step(f"{INDENT}Checking that Ollama runs")
+        loader.step(SETUP_LINE)
         if subprocess.run([binary, "--version"], capture_output=True, timeout=60).returncode != 0:
             raise OllamaInstallError("The downloaded Ollama does not run on this computer.")
         loader.close()
@@ -498,29 +491,100 @@ def install_ollama() -> None:
         if swapped:
             _remove(program)
         fail(f"The Ollama install did not finish. {reason} {manual}")
-    say("✓ Ollama installed.", "fg:green")
 
 
-def ensure_ollama_installed() -> None:
-    """Use the Ollama that is here: Imagent's own copy, or the one on PATH if it is new enough. Otherwise install Imagent's own copy,
-    and leave an older Ollama of the user's as it is."""
-    from imagent.vlm.client import MIN_OLLAMA_VERSION  # needs the packages that ensure_packages installed
-    if app_config.private_ollama_binary():
-        say("✓ Ollama is installed (the copy Imagent installed).", "fg:green")
+def _version_tuple(text) -> tuple[int, ...] | None:
+    """'0.32.12' (or 'v0.32.12-rc1') -> (0, 32, 12); None when it holds no such numbers."""
+    match = re.search(r"(\d+)\.(\d+)\.(\d+)", text) if isinstance(text, str) else None
+    return tuple(int(part) for part in match.groups()) if match else None
+
+
+def _version_text(version: tuple[int, ...]) -> str:
+    return ".".join(map(str, version))
+
+
+class NeedsNewerOllama(Exception):
+    """The Ollama in use cannot run a model because it is too old. ``model`` is the name as typed, ``requires`` the version the model
+    asks for (None when it does not say): the caller moves to Imagent's own copy of Ollama, or, when that is too old too, blames the model."""
+
+    def __init__(self, model: str, requires: tuple[int, ...] | None = None):
+        super().__init__(model)
+        self.model = model
+        self.requires = requires
+
+
+def _too_old_message(exc: BaseException) -> bool:
+    """True when Ollama's error says the model needs a newer Ollama: the registry refuses the pull (412 "requires a newer version of
+    Ollama") and the program itself does ("model requires ollama version X or newer")."""
+    text = str(exc).lower()
+    return "newer version of ollama" in text or "requires ollama version" in text
+
+
+def _system_ollama_here(host: str) -> bool:
+    """True when the user has an Ollama: its program is on PATH, or a server answers at ``host``."""
+    from imagent.vlm.client import server_version  # needs the packages that ensure_packages installed
+    return bool(shutil.which("ollama")) or server_version(host or DEFAULT_HOST) is not None
+
+
+def _save_runtime(runtime: str, host: str | None = None) -> None:
+    """Keep in config.json which Ollama Imagent uses (and its address), leaving the rest of the file as it is."""
+    saved = {**app_config.load_config(), app_config.OLLAMA_RUNTIME_KEY: runtime}
+    if host:
+        saved["ollama_host"] = host
+    app_config.save_config(saved)
+
+
+def _save_host(host: str) -> None:
+    """Write config.json with the address of Ollama, and which Ollama it is, and nothing else: setup is over, so the model names it
+    kept while it was unfinished are dropped."""
+    saved = {"ollama_host": host}
+    runtime = app_config.ollama_runtime()
+    if runtime:
+        saved[app_config.OLLAMA_RUNTIME_KEY] = runtime
+    app_config.save_config(saved)
+
+
+def use_private_ollama() -> None:
+    """Make Imagent's own copy of Ollama the one it uses, installing it first if it is not here yet.
+
+    It listens on an address of its own, so it works whether or not the user's Ollama is running."""
+    if not app_config.private_ollama_binary():
+        install_ollama()
+    _save_runtime("private", app_config.PRIVATE_OLLAMA_HOST)
+
+
+def _system_ollama_too_old(host: str, models) -> bool:
+    """True when the user's Ollama is older than the newest version ``models`` ask for, and Imagent's own copy is new enough for them.
+
+    The version is the running server's, or else the `ollama` program's. It says nothing (False) when the version cannot be told,
+    when no model says what it asks for, or when even Imagent's copy is too old: download_and_verify then names the model."""
+    from imagent.vlm.client import server_version
+    version = server_version(host or DEFAULT_HOST) or _ollama_command_version()
+    if version is None:
+        return False
+    asked = [requires for requires in map(fetch_model_requires, dict.fromkeys(models)) if requires is not None]
+    return bool(asked) and version < max(asked) <= _version_tuple(app_config.OLLAMA_VERSION)
+
+
+def ensure_ollama_installed(locked: bool = False, models=()) -> None:
+    """Decide which Ollama Imagent uses and make sure it is there. The user's own comes first; Imagent's own copy is installed only
+    when the user has none, or when the user's is too old for one of ``models``. The choice is kept in config.json.
+
+    ``locked`` is true once setup is complete: the models then live in the Ollama that was chosen, so it is never changed.
+    Once the user's Ollama has been chosen it is kept, even when the models change: what was downloaded into it is taken off again
+    if it proves too old (download_and_verify)."""
+    runtime = app_config.ollama_runtime()
+    if runtime == "private":
+        if not app_config.private_ollama_binary():
+            install_ollama()
         return
-    system_copy = shutil.which("ollama")
-    if system_copy:
-        version = _ollama_command_version(system_copy)
-        if version is None or version >= MIN_OLLAMA_VERSION:
-            say("✓ Ollama is installed.", "fg:green")
-            return
-        say("Installing Ollama for this project.")
-        say(f"Your Ollama is version {'.'.join(map(str, version))}, but Imagent needs {'.'.join(map(str, MIN_OLLAMA_VERSION))} or newer. "
-            "Imagent installs its own copy and leaves yours as it is.", "fg:ansimagenta")
-    else:
-        say("Installing Ollama for this project.")
-        say("Ollama is the program that runs the AI models on your computer. It is not installed yet.", "fg:ansimagenta")
-    install_ollama()
+    if runtime == "" and app_config.private_ollama_binary():
+        return  # an earlier Imagent installed its own copy and uses it
+    host = app_config.load_config().get("ollama_host", "")
+    if locked or (_system_ollama_here(host) and (runtime == "system" or not _system_ollama_too_old(host, models))):
+        _save_runtime("system")
+        return
+    use_private_ollama()
 
 
 # --- Step 3: models -----------------------------------------------------------
@@ -584,7 +648,7 @@ def ask_models(vlm: str = "", embedding: str = "", text_model: str = "", failed:
     def make_buffer(text=""):
         return Buffer(document=Document(text, len(text)), multiline=False, on_text_changed=one_line)
 
-    fields = {"vlm": make_buffer(vlm), "embedding": make_buffer(embedding), "text": make_buffer(text_model)}
+    fields = {"vlm": make_buffer(vlm), "text": make_buffer(text_model), "embedding": make_buffer(embedding)}
     paste = make_buffer()
     pointer = lambda window: POINTER + " " if not is_done() and get_app().layout.has_focus(window) else " " * (len(POINTER) + 1)
 
@@ -610,7 +674,7 @@ def ask_models(vlm: str = "", embedding: str = "", text_model: str = "", failed:
 
     rows = {}
     field_rows = []
-    for key, label in (("vlm", "VLM model:      "), ("embedding", "Embedding model:"), ("text", "Text model:     ")):
+    for key, label in (("vlm", "Vision model:   "), ("text", "Text model:     "), ("embedding", "Embedding model:")):
         rows[key], container = text_row(label, fields[key])
         field_rows.append(container)
     rows["paste"], paste_row = text_row("Paste one set:", paste, filled_green=False)
@@ -629,13 +693,13 @@ def ask_models(vlm: str = "", embedding: str = "", text_model: str = "", failed:
 
     def initial_focus():
         if ready():
-            return "vlm"  # all three prefilled: start on the first row, not on Continue
+            return "continue"  # all three prefilled: start on Continue
         if state["asked"]:
             return "paste"
         return next(key for key, buffer in fields.items() if not buffer.text.strip())
 
     def order():
-        return [rows[key] for key in ("vlm", "embedding", "text", "paste", "ask", "continue") if visible[key]()]
+        return [rows[key] for key in ("vlm", "text", "embedding", "paste", "ask", "continue") if visible[key]()]
 
     def commit(app):
         """Tidy the name in the row being left; False (and say why) when it is not a model name."""
@@ -753,23 +817,29 @@ def fetch_model_specs(name: str) -> dict:
     """Look the model up on ollama.com. Raises ModelNotFound / RegistryUnreachable."""
     parsed = _split_model(name)
     if parsed is None:
-        return {"rows": [("Details", "not checked (model from another registry)")], "bytes": 0}
+        return {"bytes": 0}
     repo, tag = parsed
     manifest = _registry_get(f"{repo}/manifests/{tag}", MANIFEST_ACCEPT)
     try:
         size = manifest["config"]["size"] + sum(layer["size"] for layer in manifest["layers"])
-        digest = manifest["config"]["digest"]
     except (KeyError, TypeError) as exc:
         raise RegistryUnreachable("unexpected response") from exc
-    rows = [("Download size", _fmt_bytes(size))]
+    return {"bytes": size}
+
+
+def fetch_model_requires(name: str) -> tuple[int, ...] | None:
+    """The Ollama version a model asks for (``requires`` in the config of its manifest on ollama.com), e.g. (0, 32, 12).
+
+    None when it asks for none, is from another registry, or cannot be looked up: Ollama itself refuses the download then if it must."""
+    parsed = _split_model(name)
+    if parsed is None:
+        return None
+    repo, tag = parsed
     try:
-        config = _registry_get(f"{repo}/blobs/{digest}")
-        for label, key in (("Parameters", "model_type"), ("Quantization", "file_type"), ("Family", "model_family")):
-            if config.get(key):
-                rows.append((label, str(config[key])))
-    except RegistryUnreachable:
-        pass  # size alone is enough to continue
-    return {"rows": rows, "bytes": size}
+        manifest = _registry_get(f"{repo}/manifests/{tag}", MANIFEST_ACCEPT)
+        return _version_tuple(_registry_get(f"{repo}/blobs/{manifest['config']['digest']}").get("requires"))
+    except (ModelNotFound, RegistryUnreachable, KeyError, TypeError, AttributeError):
+        return None
 
 
 def review_models(vlm: str, embedding: str, text_model: str, local: bool):
@@ -796,22 +866,17 @@ def review_models(vlm: str, embedding: str, text_model: str, local: bool):
         return False, missing
 
     say("")
-    for label, name in (("VLM model", vlm), ("Embedding model", embedding), ("Text model", text_model)):
-        say(f"{label}: {name}", "bold")
-        for key, value in specs[name]["rows"]:
-            say(f"    {key + ':':<15}{value}")
-        say("")
     total = sum(specs[name]["bytes"] for name in dict.fromkeys([vlm, embedding, text_model]))
     enough_space = True
     if local:
         # Ollama keeps its models in its own folder, usually on the home drive; this is an estimate.
         free = shutil.disk_usage(Path.home()).free
-        say(f"Total download: {_fmt_bytes(total)}    Free disk space (home drive, estimate): {_fmt_bytes(free)}\n", "bold")
+        say(f"Total download: {_fmt_bytes(total)}\n", "bold")
         enough_space = total * 1.1 <= free
         if not enough_space:
-            say("✗ Not enough free disk space for these models. Free up space or go back and choose smaller models.\n", RED)
+            say(f"✗ Not enough free disk space for these models ({_fmt_bytes(free)} free). Free up space or go back and choose smaller models.\n", RED)
     else:
-        say(f"Total download: {_fmt_bytes(total)}    (disk space on the Ollama computer is not checked)\n", "bold")
+        say(f"Total download: {_fmt_bytes(total)}\n", "bold")
     say("Once Imagent is set up, these models cannot be changed.\n", "fg:ansimagenta")
 
     choice = ask(questionary.select(
@@ -821,7 +886,7 @@ def review_models(vlm: str, embedding: str, text_model: str, local: bool):
                                disabled=None if enough_space else "not enough disk space"),
             questionary.Choice("○ ← Go back and change the models", value="back"),
         ],
-        qmark=QMARK, pointer=POINTER, style=STYLE,
+        qmark=QMARK, pointer=POINTER, instruction=" ", style=STYLE,
     ))
     return choice == "go", missing
 
@@ -834,7 +899,7 @@ def ollama_client(host: str):
 
     Yields None (after printing the reason) when Ollama cannot be reached or started."""
     # needs the packages that ensure_packages installed
-    from imagent.vlm.client import MIN_OLLAMA_VERSION, is_local, is_reachable, make_client, server_version, start_server, stop_server
+    from imagent.vlm.client import is_local, is_reachable, make_client, start_server, stop_server
     client = make_client(host)
 
     started = None
@@ -848,24 +913,15 @@ def ollama_client(host: str):
                 say(f"✗ The `ollama` program was not found. Run {app_config.SETUP_COMMAND} again to install it.", RED)
                 yield None
                 return
-            say("Starting Ollama in the background…")
             started = start_server(client, host)
             if started is None:
                 say("✗ Ollama did not start. Open the Ollama app (or run `ollama serve`) and try again.", RED)
                 yield None
                 return
-        version = server_version(host)
-        if version is not None and version < MIN_OLLAMA_VERSION:
-            say(f"✗ The Ollama at {host} is version {'.'.join(map(str, version))}, but Imagent needs "
-                f"{'.'.join(map(str, MIN_OLLAMA_VERSION))} or newer. Update it (on that computer, if it is another one), "
-                f"then run {app_config.SETUP_COMMAND} again.", RED)
-            yield None
-            return
         yield client
     finally:
         if started is not None:
             stop_server(started)
-            say("Stopped the temporary Ollama server.")
 
 
 def _normalize(name: str) -> str:
@@ -901,7 +957,12 @@ def _pull_models(client, models: list) -> None:
             say(f"✓ {name} is already downloaded.", "fg:ansigreen")
             continue
         say(f"Downloading {name}…")
-        _pull_with_progress(client, name)
+        try:
+            _pull_with_progress(client, name)
+        except Exception as exc:
+            if _too_old_message(exc):
+                raise NeedsNewerOllama(name, _version_tuple(str(exc)) if "requires ollama version" in str(exc).lower() else None) from exc
+            raise
         _remember_pulled(name)
         say(f"✓ {name} downloaded.", "fg:ansigreen")
 
@@ -919,8 +980,8 @@ def verify_models(client, vlm: str, embedding: str, text_model: str):
             problems[name] = f"could not be inspected ({type(exc).__name__}: {exc})."
             continue
         if capabilities is None:
-            problems[name] = f"cannot be checked because your Ollama is too old. Update Ollama, then run {app_config.SETUP_COMMAND} again."
-        elif needed not in capabilities:
+            raise NeedsNewerOllama(name)  # this Ollama is too old to say what a model can do
+        if needed not in capabilities:
             problems[name] = f"is not {what}. Ollama lists its abilities as: {', '.join(capabilities) or 'none'}."
     if problems:
         return None, problems
@@ -960,7 +1021,7 @@ def _ask_about_memory(edge: int, model_bytes: int | None, free_bytes: int | None
             questionary.Choice("○ Continue with smaller pictures", value="smaller"),
             questionary.Choice("○ Stop setup", value="stop"),
         ],
-        qmark=QMARK, pointer=POINTER, style=STYLE,
+        qmark=QMARK, pointer=POINTER, instruction=" ", style=STYLE,
     ))
     if choice == "stop":
         sys.exit(f"\n{INDENT}Setup stopped. Close programs you do not need, then run {app_config.SETUP_COMMAND} again.")
@@ -973,15 +1034,24 @@ def measure_computer(client, vlm_model: str, embedding_model: str):
     Returns (device settings, None), or (None, problems) when a model does not run on this computer: ``problems`` maps the name
     of the model that failed (the vision model, or the embedding model when that is the one) to what is wrong with it."""
     from imagent.vlm.calibration import NotPossible, calibrate
-    say("Measuring this computer with the vision model. This runs by itself and can take a few minutes…")
+    loader = SearchProgress()
+    loader.step(CHECKING_LINE)
+
+    def ask_about_memory(*args):
+        loader.fail()  # the question needs the line to itself
+        try:
+            return _ask_about_memory(*args)
+        finally:
+            loader.step(CHECKING_LINE)
+
     try:
-        device = calibrate(client, vlm_model, embedding_model, lambda message: say(f"  {message}"), on_out_of_memory=_ask_about_memory)
+        device = calibrate(client, vlm_model, embedding_model, lambda message: None, on_out_of_memory=ask_about_memory)
     except NotPossible as exc:
         return None, {exc.model or vlm_model: str(exc)}
     except Exception as exc:
         return None, {vlm_model: f"could not be measured ({type(exc).__name__}: {exc})."}
-    say(f"✓ Pictures up to {device['image_long_edge']} pixels, a memory window of {device['num_ctx']}, "
-        f"waiting up to {device['timeout_seconds']} seconds for a reply.", "fg:ansigreen")
+    finally:
+        loader.close()
     if device["one_model_at_a_time"]:
         say("⚠ The vision and embedding models do not fit in memory together on this computer. Imagent will load one at a time, "
             "which makes indexing a little slower.", "fg:ansimagenta")
@@ -1041,57 +1111,138 @@ def _remove_unused(client, vlm: str, embedding: str, text_model: str) -> None:
     needed = {_normalize(name) for name in (vlm, embedding, text_model)}
     needed |= {pinned for pinned, base in pins.items() if base in needed}
     unused = [m for m in record.get("ollama_models", []) if isinstance(m, str) and m not in needed]
-    installed = {_normalize(m.model) for m in client.list().models}
-    deleted = _delete_models(client, [name for name in unused if name in installed])
-    if deleted:
+    if _delete_recorded(client, record, unused):
         say("✓ Removed the models of an earlier try that these do not use, to free their disk space.", "fg:ansigreen")
-    _forget_removed(record, deleted | {name for name in unused if name not in installed})  # a model already gone is off the list too
+
+
+def _delete_recorded(client, record: dict, names) -> set:
+    """Delete from Ollama the models in ``names``, which are all on the list in install_record.json, and take them off the list.
+    A model that is already gone is off the list too; one that could not be deleted stays on it. Returns the names deleted."""
+    installed = {_normalize(m.model) for m in client.list().models}
+    deleted = _delete_models(client, [name for name in names if name in installed])
+    _forget_removed(record, deleted | {name for name in names if name not in installed})
+    return deleted
+
+
+def _roll_back(client) -> None:
+    """Take off this Ollama every model Imagent put there (the list in install_record.json), and nothing else: the user's own
+    models are not on the list. Done when Imagent moves to its own copy of Ollama, so nothing is left behind in the user's.
+    Stops setup, saying what is left, if a model cannot be removed: it stays on the list, so the uninstaller still removes it."""
+    record = app_config.load_install_record()
+    ours = [m for m in record.get("ollama_models", []) if isinstance(m, str)]
+    _delete_recorded(client, record, ours)
+    left = [m for m in app_config.load_install_record().get("ollama_models", []) if isinstance(m, str)]
+    if left:
+        fail(f"Imagent could not take {', '.join(left)} off your Ollama, so it did not move to its own copy of Ollama. "
+             f"Remove {'it' if len(left) == 1 else 'them'} with `ollama rm`, then run {app_config.SETUP_COMMAND} again.")
+
+
+def _check_models_can_be_pulled(client, host: str, models) -> None:
+    """Before anything is downloaded, compare what each model asks of Ollama with the Ollama at ``host``.
+
+    Raises NeedsNewerOllama for the model that asks for the newest version, when that is newer than this Ollama. A model that is already
+    here is not asked about: it is not downloaded, and it is checked when it is used. A version that cannot be told (a development
+    build, a server that does not answer) says nothing, as it does for Ollama's own check."""
+    from imagent.vlm.client import server_version
+    version = server_version(host)
+    if version is None:
+        return
+    installed = {_normalize(m.model) for m in client.list().models}
+    too_new = []
+    for name in dict.fromkeys(models):
+        requires = None if _normalize(name) in installed else fetch_model_requires(name)
+        if requires is not None and requires > version:
+            too_new.append((requires, name))
+    if too_new:
+        requires, name = max(too_new)
+        raise NeedsNewerOllama(name, requires)
 
 
 def download_and_verify(host: str, vlm: str, embedding: str, text_model: str):
     """Download all models and verify them. Returns (settings, problems); settings is None on failure.
 
-    ``problems`` maps the name of each model that did not work, as typed, to what is wrong with it."""
+    ``problems`` maps the name of each model that did not work, as typed, to what is wrong with it.
+
+    The user's own Ollama comes first. When it is too old for a model (the model says which version it needs), nothing of Imagent's
+    stays in it, and the models are downloaded again with Imagent's own copy of Ollama, which is then the one Imagent uses. When that
+    copy is too old for the model too, the model is the problem: no Ollama Imagent could install would run it."""
+    try:
+        return _download_and_verify(host, vlm, embedding, text_model)
+    except NeedsNewerOllama as exc:
+        newest = _version_tuple(app_config.OLLAMA_VERSION)
+        if exc.requires is not None and exc.requires > newest:
+            reason = (f"needs Ollama {_version_text(exc.requires)} or newer, and the newest Ollama Imagent can use is "
+                      f"{_version_text(newest)}. Choose another model.")
+        elif app_config.uses_private_ollama():
+            reason = "cannot be run by the Ollama that Imagent installed. Choose another model."
+        else:
+            reason = None
+        if reason is not None:
+            say(f"✗ '{exc.model}' {reason}", RED)
+            return None, {exc.model: reason}
+    say("Your Ollama is too old for these models, so Imagent is setting up its own copy…")
+    use_private_ollama()  # the next call finds it chosen, so a model that fails here too ends in the branch above
+    return download_and_verify(app_config.PRIVATE_OLLAMA_HOST, vlm, embedding, text_model)
+
+
+def _download_and_verify(host: str, vlm: str, embedding: str, text_model: str):
+    """Download all models and verify them on the Ollama at ``host``. Returns (settings, problems); settings is None on failure.
+
+    ``problems`` maps the name of each model that did not work, as typed, to what is wrong with it. Raises NeedsNewerOllama when that
+    Ollama is too old for a model, after taking off it what Imagent had put there."""
     with ollama_client(host) as client:
         if client is None:
             return None, {}
         try:
-            _remove_unused(client, vlm, embedding, text_model)  # before the download, so the disk has room for the new models
-            _pull_models(client, [vlm, embedding, text_model])
-        except Exception as exc:
-            print()
-            say(f"✗ Download failed: {exc}", RED)
-            return None, {}
-        from imagent.vlm.client import pin_model
-        fixed = {}  # each model as the user typed it -> the name Imagent will use; one copy when two roles share a model
-        for typed in dict.fromkeys((vlm, embedding, text_model)):
-            original = _normalize(typed)
+            _check_models_can_be_pulled(client, host, [vlm, embedding, text_model])
             try:
-                fixed[typed], _ = pin_model(client, original)
-                app_config.record_pinned_model(fixed[typed], original)
-                say(f"✓ Saved a copy of {original} that stays exactly as it is now, even if the model is updated later.", "fg:ansigreen")
+                _remove_unused(client, vlm, embedding, text_model)  # before the download, so the disk has room for the new models
+                _pull_models(client, [vlm, embedding, text_model])
+            except NeedsNewerOllama:
+                raise
             except Exception as exc:
-                fixed[typed] = original
-                say(f"⚠ Could not save a fixed copy of {original} ({type(exc).__name__}: {exc}). Imagent will use it as it is "
-                    "and stop if it ever changes.", "fg:ansimagenta")
-        say("Checking that the models work…")
-        try:
-            settings, problems = verify_models(client, fixed[vlm], fixed[embedding], fixed[text_model])
-        except Exception as exc:
-            say(f"✗ Could not check the models: {exc}", RED)
-            return None, {}
-        typed_as = {used: typed for typed, used in fixed.items()}
-        problems = {typed_as.get(name, name): reason for name, reason in problems.items()}
-        if settings is not None:
-            device, measure_problems = measure_computer(client, settings["vlm_model"], settings["embedding_model"])
-            if measure_problems:
-                settings = None
-                problems = {typed_as.get(name, name): reason for name, reason in measure_problems.items()}
-                for name, reason in problems.items():  # said before the removal below, so the reason comes first
-                    say(f"✗ '{name}' {reason}", RED)
-                _remove_failed(client, set(problems), fixed)
-                return None, problems
-            settings["device"] = device
+                print()
+                say(f"✗ Download failed: {exc}", RED)
+                return None, {}
+            from imagent.vlm.client import pin_model
+            fixed = {}  # each model as the user typed it -> the name Imagent will use; one copy when two roles share a model
+            for typed in dict.fromkeys((vlm, embedding, text_model)):
+                original = _normalize(typed)
+                try:
+                    fixed[typed], _ = pin_model(client, original)
+                    app_config.record_pinned_model(fixed[typed], original)
+                except Exception as exc:
+                    fixed[typed] = original
+                    say(f"⚠ Could not lock the version of {original} ({type(exc).__name__}: {exc}). Imagent will use it as it is "
+                        "and stop if it ever changes.", "fg:ansimagenta")
+            typed_as = {used: typed for typed, used in fixed.items()}
+            loader = SearchProgress()
+            loader.step(CHECKING_LINE)
+            try:
+                settings, problems = verify_models(client, fixed[vlm], fixed[embedding], fixed[text_model])
+            except NeedsNewerOllama as exc:
+                raise NeedsNewerOllama(typed_as.get(exc.model, exc.model), exc.requires) from exc
+            except Exception as exc:
+                loader.close()
+                say(f"✗ Could not check the models: {exc}", RED)
+                return None, {}
+            finally:
+                loader.close()
+            problems = {typed_as.get(name, name): reason for name, reason in problems.items()}
+            if settings is not None:
+                device, measure_problems = measure_computer(client, settings["vlm_model"], settings["embedding_model"])
+                if measure_problems:
+                    settings = None
+                    problems = {typed_as.get(name, name): reason for name, reason in measure_problems.items()}
+                    for name, reason in problems.items():  # said before the removal below, so the reason comes first
+                        say(f"✗ '{name}' {reason}", RED)
+                    _remove_failed(client, set(problems), fixed)
+                    return None, problems
+                settings["device"] = device
+        except NeedsNewerOllama:
+            if not app_config.uses_private_ollama():
+                _roll_back(client)  # nothing may stay in the user's Ollama when Imagent moves to its own
+            raise
     for name, reason in problems.items():
         say(f"✗ '{name}' {reason}", RED)
     return settings, problems
@@ -1148,7 +1299,10 @@ def choose_models(saved_host: str):
             continue
         _store_pending_models(vlm, embedding, text_model)
         step("Download")
+        ensure_ollama_installed(models=(vlm, embedding, text_model))  # chosen now that the models are known
+        host = app_config.load_config().get("ollama_host") or host
         settings, rejected = download_and_verify(host, vlm, embedding, text_model)
+        host = app_config.load_config().get("ollama_host") or host  # moves to Imagent's own copy of Ollama when the user's is too old
         if settings is not None:
             return settings, host
         failed.update(rejected)
@@ -1170,20 +1324,21 @@ def _reinstall(client, name: str) -> None:
 
     A pinned copy (see vlm.client.pin_model) is not on ollama.com: it is made again from the model it was copied from,
     if that is still the same version."""
-    from imagent.vlm.client import is_pinned, pinned_name
+    from imagent.vlm.client import display_name, is_pinned, pinned_name
     if is_pinned(name):
+        shown = display_name(name)
         base = (app_config.load_install_record().get("pinned_models") or {}).get(name, "")
         try:
             digest = {m.model: m.digest for m in client.list().models}.get(base)
             if digest and pinned_name(base, digest) == name:
                 client.copy(base, name)
-                say(f"✓ {name} was made again from {base}.", "fg:ansigreen")
+                say(f"✓ {shown} was reinstalled.", "fg:ansigreen")
                 return
         except Exception as exc:
-            say(f"✗ Could not make {name} again ({type(exc).__name__}: {exc}).", RED)
+            say(f"✗ Could not reinstall {shown} ({type(exc).__name__}: {exc}).", RED)
             return
-        say(f"✗ {name} was removed from Ollama, and {base or 'the model it was copied from'} is not the same version any more, "
-            "so the original cannot be restored. Uninstall Imagent and set it up again to use the models that are installed "
+        say(f"✗ {shown} was removed from Ollama, and the installed version is not the same any more, "
+            "so it cannot be restored. Uninstall Imagent and set it up again to use the models that are installed "
             "(this clears the index).", RED)
         return
     try:
@@ -1207,6 +1362,7 @@ def manage_models(settings: dict, host: str) -> None:
     """Setup was run before: show the locked models, and ask only when one was removed (to reinstall it)."""
     say("Setup was already completed. Checking your installed models…\n")
     with ollama_client(host) as client:
+        from imagent.vlm.client import display_name, is_pinned
         if client is None:
             sys.exit(1)
         while True:
@@ -1222,12 +1378,13 @@ def manage_models(settings: dict, host: str) -> None:
                 entry["roles"].append(role)
             in_use = [(" + ".join(entry["roles"]), name, entry["digest"]) for name, entry in locked.items() if name in installed]
             missing = [(" + ".join(entry["roles"]), name) for name, entry in locked.items() if name not in installed]
-            others = sorted(n for n in installed if n not in locked)
-            width = max([len(n) for n in [*(name for _, name, _ in in_use), *others]] + [1])
+            shown = {display_name(name) for name in locked}  # a locked pinned copy is listed under the model it was copied from
+            others = sorted(n for n in installed if n not in locked and not is_pinned(n) and n not in shown)  # a pinned copy is not shown: its model is
+            width = max([len(display_name(n)) for n in [*(name for _, name, _ in in_use), *others]] + [1])
 
             say("Installed models:", "bold")
             for role, name, digest in in_use:
-                say(f"✓ {name:<{width}}  {_fmt_bytes(installed[name][0]):>8}  {role} (in use)", "fg:ansigreen")
+                say(f"✓ {display_name(name):<{width}}  {_fmt_bytes(installed[name][0]):>8}  {role} (in use)", "fg:ansigreen")
                 if digest and installed[name][1] != digest:
                     say("    ⚠ This is not the same version it was when you set up Imagent, so Imagent will not run until the original is back.", "fg:ansimagenta")
             for name in others:
@@ -1235,23 +1392,20 @@ def manage_models(settings: dict, host: str) -> None:
             if not installed:
                 say("  (no models installed)")
             say("")
-            say("Note: the models are locked once set. Each embedding model produces different vectors for",
-                "fg:ansibrightblack")
-            say("the same text, so switching models would break all existing image searches. To use other",
-                "fg:ansibrightblack")
-            say("models, uninstall Imagent and set it up again (this clears the index).", "fg:ansibrightblack")
+            say("Note: the models are locked once set. To use other models, uninstall Imagent and set it up again "
+                "(this clears the index).", "fg:ansibrightblack")
             say("")
 
             choices = [
                 questionary.Choice(
-                    [(RED, f"○ {role} model: {name} is not installed. Select to reinstall")], value=("reinstall", name))
+                    [(RED, f"○ {role} model: {display_name(name)} is not installed. Select to reinstall")], value=("reinstall", name))
                 for role, name in missing
             ]
             if not missing:
                 return  # nothing to fix: nothing to ask
             action, name = ask(questionary.select(
                 "What would you like to do?", choices=choices, default=choices[0].value,
-                qmark=QMARK, pointer=POINTER, style=STYLE))
+                qmark=QMARK, pointer=POINTER, instruction=" ", style=STYLE))
             _erase_last_line()
 
             _reinstall(client, name)
@@ -1261,22 +1415,26 @@ def manage_models(settings: dict, host: str) -> None:
 def check_test_pictures() -> None:
     """Download the test pictures once (about 23 MB), unpack them into Imagent's data folder, run the steps of indexing that need no model over them, and delete them again.
 
-    Nothing is asked. A problem here is reported but does not stop setup: it is a check, and Imagent works without it."""
+    Nothing is asked. A problem here is reported but does not stop setup: it is a check, and Imagent works without it.
+    This is also where first-run setup tells that the models (checked just before) and the test pictures work, in one line."""
     from imagent.image_processing import sample_pictures
     folder = app_config.IMAGENT_HOME / "test_pictures"
-    say("Preparing the test pictures (downloaded once, about 23 MB) and checking that this computer can read them…")
+    loader = SearchProgress()  # one live line while the pictures are downloaded and checked, replaced by the result
+    loader.step(INDENT + "Checking test images…")
     findings: list[str] = []
     try:
         sample_pictures.unpack(folder)
-        expected = sample_pictures.make_extremes(folder, say=lambda message: say(f"  {message}", "fg:ansimagenta"))
-        outcomes = sample_pictures.check_pictures(folder, expected, say=findings.append)
+        expected = sample_pictures.make_extremes(folder, say=lambda message: loader.say(f"  {message}"))
+        sample_pictures.check_pictures(folder, expected, say=findings.append)
     except Exception as exc:
+        loader.close()
         shutil.rmtree(folder, ignore_errors=True)
+        say("\n✓ Models are working.", "fg:ansigreen")
         say(f"⚠ The test pictures could not be prepared ({type(exc).__name__}: {exc}). Imagent works without them.", "fg:ansimagenta")
         return
     shutil.rmtree(folder, ignore_errors=True)  # only setup uses them, once: they would take about 200 MB of the data folder for nothing
-    summary = ", ".join(f"{count} {outcome}" for outcome, count in sorted(outcomes.items()))
-    say(f"✓ Checked {sum(outcomes.values())} test pictures: {summary}.", "fg:ansigreen")
+    loader.close()
+    say("\n✓ Models and test images are working." if not findings else "\n✓ Models are working.", "fg:ansigreen")
     for finding in findings:
         say(f"⚠ {finding}", "fg:ansimagenta")
 
@@ -1301,6 +1459,7 @@ def measure_again_if_needed(settings: dict, host: str) -> None:
     if problems:
         name, reason = next(iter(problems.items()))
         fail(f"'{name}' {reason}")
+    say("\n✓ Models are working.", "fg:ansigreen")
     conn = init_db(str(app_config.DB_PATH))
     try:
         with conn:
@@ -1311,20 +1470,16 @@ def measure_again_if_needed(settings: dict, host: str) -> None:
 
 def keep_deleted_label(number: int) -> str:
     """How a number of remembered pictures is named in a menu."""
-    return f"{number} deleted pictures" if number else "None: forget a picture as soon as it is deleted"
+    return str(number) if number else "None: forget a picture as soon as it is deleted"
 
 
 def ask_keep_deleted() -> int:
     """Explain what remembering deleted pictures is for, and ask how many to remember: one of ``KEEP_DELETED_CHOICES`` (0 remembers none)."""
-    say("When you delete a picture, Imagent forgets it at the next scan. It can instead remember what it learned about the picture:")
-    say("its description and search data (not the picture, and not where it was).")
-    say("If the same picture comes back later (restored from a backup, copied, or moved into a folder you add later), Imagent")
-    say("recognises it by its pixels and uses what it remembers, so it does not have to be analysed again. That saves time when")
-    say("indexing. When there are more than the number you choose, the oldest are forgotten first.\n")
+    say("Imagent can remember deleted pictures, so it does not have to analyse them again if they come back.\n")
     choices = [questionary.Choice(keep_deleted_label(number), value=number) for number in KEEP_DELETED_CHOICES]
     question = questionary.select(
         "How many deleted pictures should Imagent remember?", choices=choices,
-        default=next(c for c in choices if c.value == KEEP_DELETED_DEFAULT), qmark=QMARK, pointer=POINTER, style=STYLE,
+        default=next(c for c in choices if c.value == KEEP_DELETED_DEFAULT), qmark=QMARK, pointer=POINTER, instruction=" ", style=STYLE,
     )
     # questionary also marks the default as "selected", which the style underlines for good. Keep only the pointer on it.
     control = next(w.content for w in question.application.layout.find_all_windows() if hasattr(w.content, "selected_options"))
@@ -1350,19 +1505,24 @@ def choose_keep_deleted() -> None:
 
 # --- Main ---------------------------------------------------------------------
 
+def _local_host(host: str) -> str:
+    """``host`` as it is, or the address of an Ollama on this computer when config.json points to another one: Imagent only works with a local Ollama."""
+    from imagent.vlm.client import is_local
+    if host and not is_local(host):
+        local_host = app_config.PRIVATE_OLLAMA_HOST if app_config.uses_private_ollama() else DEFAULT_HOST
+        say(f"⚠ config.json points to an Ollama on another computer ({host}). Imagent only works with an Ollama on this "
+            f"computer, so the address is set back to {local_host}.", "fg:ansimagenta")
+        host = local_host
+        app_config.save_config({**app_config.load_config(), "ollama_host": host})
+    return host
+
+
 def main() -> None:
     make_output_safe()
     if not sys.stdin.isatty():
         fail(f"Setup needs an interactive terminal. Run it directly: {app_config.SETUP_COMMAND}")
 
-    step("Your computer")
-    say(system_details())
-
-    step("Required tools")
-    prepare_ocr()
-    say()
-    ensure_ollama_installed()
-
+    print()
     try:
         conn = init_db(str(app_config.DB_PATH))
     except RuntimeError as exc:  # SQLite too old for the schema
@@ -1371,41 +1531,37 @@ def main() -> None:
         settings = get_model_settings(conn)
     finally:
         conn.close()
-    host = app_config.load_config().get("ollama_host", "")
-    from imagent.vlm.client import is_local
-    if host and not is_local(host):
-        say(f"⚠ config.json points to an Ollama on another computer ({host}). Imagent only works with an Ollama on this "
-            f"computer, so the address is set back to {DEFAULT_HOST}.", "fg:ansimagenta")
-        host = DEFAULT_HOST
-        app_config.save_config({**app_config.load_config(), "ollama_host": host})
 
     if settings is not None:
+        ensure_ollama_installed(locked=True)  # the models live in the Ollama that was chosen
+        host = _local_host(app_config.load_config().get("ollama_host", ""))
         step("Installed models")
         if not host:  # config.json was deleted; the models are still locked in the database
-            host = DEFAULT_HOST
-            app_config.save_config({"ollama_host": host})
+            host = app_config.PRIVATE_OLLAMA_HOST if app_config.uses_private_ollama() else DEFAULT_HOST
+            _save_host(host)
         manage_models(settings, host)
         measure_again_if_needed(settings, host)
+        prepare_ocr()
         choose_keep_deleted()
         clear_screen()
         say("✓ Setup complete.", "fg:green")
         return
 
-    settings, host = choose_models(host)
+    # The models are chosen first: which Ollama runs them (the user's or Imagent's own) depends on what they ask of it.
+    settings, host = choose_models(_local_host(app_config.load_config().get("ollama_host", "")))
     device = settings.pop("device")
-    app_config.save_config({"ollama_host": host})
+    _save_host(host)  # also drops the model names kept while setup was unfinished
     conn = init_db(str(app_config.DB_PATH))
     try:
         with conn:
             set_device_settings(conn, device, settings["vlm_digest"])
-            set_model_settings(conn, settings)  # last step: this row marks setup as complete
+            set_model_settings(conn, settings)  # this row marks setup as complete; a failure below is picked up by the next run
     except sqlite3.IntegrityError:
         fail("Imagent was already set up by another run of setup.")
     finally:
         conn.close()
+    prepare_ocr()
     check_test_pictures()
     choose_keep_deleted()
     clear_screen()
     say(f"\n✓ Setup complete. Your models are locked in.", "fg:green")
-
-

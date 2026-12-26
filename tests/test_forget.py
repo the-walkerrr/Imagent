@@ -6,7 +6,7 @@ import sys
 import unittest
 from unittest import mock
 
-from imagent.commands import forget, menu
+from imagent.commands import forget, menu, settings
 from imagent.db.operations import count_deleted_analyses, get_keep_deleted, set_keep_deleted
 from imagent.pipeline.locking import AlreadyRunning
 from tests.support import IsolatedHome
@@ -68,6 +68,12 @@ class MainTests(IsolatedHome):
         self.assertEqual(get_keep_deleted(self.conn), 500)
         self.assertIn("Forgot 3 deleted picture(s)", out)
 
+    def test_it_shows_how_many_are_remembered_out_of_the_limit(self):
+        remember(self.conn, 2)
+        with self.conn:
+            set_keep_deleted(self.conn, 500)
+        self.assertIn("Deleted pictures remembered  2/500", self.run_main(["no"])[1])
+
     def test_a_wrong_answer_deletes_nothing(self):
         remember(self.conn, 3)
         for answers in (["no"], ["yes", "2"]):
@@ -96,18 +102,27 @@ class MainTests(IsolatedHome):
             forget.main()
 
 
-class MenuTests(IsolatedHome):
-    def test_the_menu_offers_it_only_when_something_is_remembered(self):
+class SettingsEntryTests(IsolatedHome):
+    def test_settings_offers_it_only_when_something_is_remembered(self):
         for remembered, offered in ((0, False), (4, True)):
-            values = [choice.value for choice in menu.choices(0, remembered)]
-            self.assertEqual(menu.FORGET_COMMAND in values, offered)
-            self.assertEqual(values[-3:], [menu.HELP[1], menu.SETTINGS[1], menu.EXIT])
-        self.assertIn("Forget the 4 deleted picture(s) Imagent remembers", [choice.title for choice in menu.choices(0, 4)])
+            values = {settings.KEEP_DELETED: 500, settings.SEARCH_DETAIL: "short", "remembered": remembered}
+            self.assertEqual(settings.FORGET in [choice.value for choice in settings.choices(values)], offered)
+        values = {settings.KEEP_DELETED: 500, settings.SEARCH_DETAIL: "short", "remembered": 4}
+        self.assertIn(f"{'Forget remembered picture(s)':<{settings.LABEL_WIDTH}}4", [choice.title for choice in settings.choices(values)])
 
-    def test_the_menu_counts_what_is_remembered(self):
-        self.assertEqual(menu.remembered_count(), 0)
+    def test_the_main_menu_no_longer_offers_it(self):
+        self.assertNotIn("forget", [choice.value for choice in menu.choices(0)])
+
+    def test_the_settings_count_what_is_remembered(self):
+        self.assertEqual(settings.read_settings()["remembered"], 0)
         remember(self.connect(), 2)
-        self.assertEqual(menu.remembered_count(), 2)
+        self.assertEqual(settings.read_settings()["remembered"], 2)
+
+    def test_choosing_it_runs_forget_and_keeps_the_menu_open(self):
+        for outcome in (None, SystemExit(forget.CANCELLED)):
+            with mock.patch.object(forget, "main", side_effect=outcome), mock.patch.object(settings.questionary, "print") as said:
+                settings.forget_remembered({})  # must not raise
+            self.assertEqual(said.called, outcome is not None)
 
 
 if __name__ == "__main__":

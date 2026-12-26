@@ -702,7 +702,7 @@ class ScanCommandTests(ScanBase):
 
     def test_scan_and_index_scans_the_folder_then_indexes_only_its_files(self):
         first, second = self._scan_two_folders()
-        with mock.patch.object(scan, "run") as run:
+        with mock.patch.object(scan, "run") as run, mock.patch.object(scan.sys.stdin, "isatty", return_value=False):  # no menu to answer
             import contextlib
             import io
             with contextlib.redirect_stdout(io.StringIO()) as out:
@@ -743,6 +743,19 @@ class ScanCommandTests(ScanBase):
         report, run, _ = self._call(scan.main)
         run.assert_not_called()
         self.assertIn("Skipping indexing", report)
+
+    def test_scan_opens_the_main_menu_once_the_pictures_are_indexed_but_not_when_indexing_was_skipped(self):
+        self._scan_two_folders()
+        for answer, opened in ((True, True), (False, False)):
+            with mock.patch("imagent.commands.menu.open_after_indexing") as open_menu:
+                self._call(scan.main, answer=answer)
+            self.assertEqual(open_menu.called, opened)
+
+    def test_scan_opens_the_main_menu_when_nothing_was_pending(self):
+        self._index((self.work / "pictures").resolve(), ["a.png"])
+        with mock.patch("imagent.commands.menu.open_after_indexing") as open_menu:
+            self._call(scan.main)
+        open_menu.assert_called_once_with()
 
     def test_scan_does_not_ask_when_nothing_is_pending(self):
         root = (self.work / "pictures").resolve()
@@ -792,7 +805,8 @@ class ScanReportTests(ScanBase):
         import contextlib
         import io
         out = io.StringIO()
-        with contextlib.redirect_stdout(out), mock.patch.object(scan, "_ask_yes_no", return_value=False):
+        with contextlib.redirect_stdout(out), mock.patch.object(scan, "_ask_yes_no", return_value=False), \
+                mock.patch.object(scan.sys.stdin, "isatty", return_value=False):  # no menu to answer
             scan.add(str(folder))
         return out.getvalue()
 
@@ -836,7 +850,8 @@ class ScanReportTests(ScanBase):
         for no_color, bold in ((False, True), (True, False)):
             out = Terminal()
             with mock.patch.dict(os.environ, {"TERM": "xterm"}), contextlib.redirect_stdout(out), \
-                    mock.patch.object(scan.os, "system"), mock.patch.object(scan, "_ask_yes_no", return_value=False):
+                    mock.patch.object(scan.os, "system"), mock.patch.object(scan, "_ask_yes_no", return_value=False), \
+                    mock.patch.object(scan.sys.stdin, "isatty", return_value=False):  # no menu to answer
                 os.environ.pop("NO_COLOR", None)
                 if no_color:
                     os.environ["NO_COLOR"] = "1"
@@ -893,7 +908,7 @@ class ScanReportTests(ScanBase):
         import io
         out = io.StringIO()
         with contextlib.redirect_stdout(out), mock.patch.object(scan, "_ask_yes_no", return_value=True), \
-                mock.patch.object(scan, "run"):
+                mock.patch.object(scan, "run"), mock.patch.object(scan.sys.stdin, "isatty", return_value=False):  # no menu to answer
             scan.add(str(root))
         report = out.getvalue()
         self.assertIn("Deleted files   : 10\n", report)

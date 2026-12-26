@@ -95,6 +95,71 @@ class ExitGapTests(unittest.TestCase):
         self.assertEqual(self.end(lambda argv: sys.exit("Nothing to do."), tty=False), ("", "", "Nothing to do."))
 
 
+class HeaderTests(IsolatedHome):
+    """The IMAGENT banner starts every command typed in a terminal, once."""
+
+    def run_command(self, *argv, tty=True, from_menu=False):
+        out = io.StringIO()
+        out.isatty = lambda: tty
+        with mock.patch.object(menu, "needs_setup", return_value=False), mock.patch.object(failed, "main"), mock.patch.object(menu, "main") as run_menu, \
+                mock.patch.dict(os.environ), mock.patch.object(menu.questionary, "print", side_effect=lambda text="", **kw: out.write(text + "\n")), \
+                mock.patch("imagent.pipeline.console.gap_shown", True), contextlib.redirect_stdout(out):
+            os.environ.pop(menu.FROM_MENU_ENV, None)
+            if from_menu:
+                os.environ[menu.FROM_MENU_ENV] = "1"
+            cli.main(list(argv))
+        return out.getvalue(), run_menu
+
+    def test_a_command_starts_with_the_banner(self):
+        out, _ = self.run_command("failed")
+        self.assertIn(menu.LOGO, out)
+        self.assertIn(menu.TAGLINE, out)
+
+    def test_every_command_shows_it(self):
+        for command in ("failed", "help", "settings", "forget"):
+            with mock.patch.object(cli, "run_cli"):
+                out, _ = self.run_command(command)
+            self.assertIn(menu.LOGO, out, command)
+
+    def test_it_is_not_shown_when_the_output_is_not_a_terminal(self):
+        out, _ = self.run_command("failed", tty=False)
+        self.assertNotIn(menu.LOGO, out)
+
+    def test_a_command_the_menu_started_does_not_repeat_it(self):
+        out, _ = self.run_command("failed", from_menu=True)
+        self.assertNotIn(menu.LOGO, out)
+
+    def test_the_menu_run_with_no_command_starts_with_it_too(self):
+        out, run_menu = self.run_command()
+        self.assertEqual(out.count(menu.LOGO), 1)
+        run_menu.assert_called_once_with()
+
+    def test_the_menu_opening_later_in_the_run_does_not_print_it_again(self):
+        """After setup, or at the end of a scan, the menu opens in the same run: only cli.py prints the banner."""
+        out = io.StringIO()
+        with mock.patch.object(menu.questionary, "select") as select, mock.patch.object(menu, "failed_count", return_value=0), \
+                mock.patch.object(menu.questionary, "print", side_effect=lambda text="", **kw: out.write(text + "\n")):
+            select.return_value.ask.return_value = menu.EXIT
+            menu.main()
+        self.assertNotIn(menu.LOGO, out.getvalue())
+
+    def test_the_menu_opened_by_a_command_the_menu_started_does_not_show_it(self):
+        out = io.StringIO()
+        with mock.patch.object(menu.questionary, "print", side_effect=lambda text="", **kw: out.write(text + "\n")), \
+                mock.patch.dict(os.environ, {menu.FROM_MENU_ENV: "1"}):
+            menu.show_header()
+        self.assertEqual(out.getvalue(), "")
+
+    def test_the_menu_starts_its_command_with_the_marker(self):
+        with mock.patch.object(menu.questionary, "select") as select, mock.patch.object(menu, "failed_count", return_value=0), \
+                mock.patch.object(menu.subprocess, "Popen") as popen, mock.patch.object(menu.questionary, "print"):
+            select.return_value.ask.return_value = menu.SCAN[1]
+            popen.return_value.wait.return_value = 0
+            with self.assertRaises(SystemExit):
+                menu.main()
+        self.assertEqual(popen.call_args.kwargs["env"][menu.FROM_MENU_ENV], "1")
+
+
 class CommandLineTests(unittest.TestCase):
     def run_command(self, *argv, needs_setup=False):
         with mock.patch.object(menu, "needs_setup", return_value=needs_setup), mock.patch.object(search, "main") as run_search, mock.patch.object(scan, "main") as run_scan, mock.patch.object(scan, "add") as run_scan_add, \
@@ -208,13 +273,15 @@ class CommandLineTests(unittest.TestCase):
             self.assertIn(f"imagent {command}", out.getvalue())
 
     def test_help_is_styled_only_on_a_terminal_and_says_the_same_either_way(self):
-        plain = help_command.render()
+        with mock.patch.object(sys.stdout, "isatty", return_value=False):  # whatever the tests run in
+            plain = help_command.render()
         self.assertNotIn("\033[", plain)
         with mock.patch.object(sys.stdout, "isatty", return_value=True), mock.patch.dict(os.environ, {"TERM": "xterm"}):
             os.environ.pop("NO_COLOR", None)
             styled = help_command.render()
             os.environ["NO_COLOR"] = "1"
-            self.assertEqual(help_command.render(), plain)
+            with mock.patch.object(sys.stdout, "isatty", return_value=False):
+                self.assertEqual(help_command.render(), plain)
         self.assertIn("\033[", styled)
         self.assertEqual(re.sub(r"\033\[[0-9;]*m", "", styled), plain)
         self.assertIn(f"\033[{help_command.BOLD}mimagent search \"red car at night\" --full\033[0m", styled)
@@ -222,7 +289,8 @@ class CommandLineTests(unittest.TestCase):
     def test_help_table_fits_a_narrow_terminal_and_keeps_the_descriptions_in_the_right_column(self):
         right = " " * help_command.RIGHT
         for columns in (60, 80, 200):
-            with mock.patch.object(help_command.shutil, "get_terminal_size", return_value=os.terminal_size((columns, 24))):
+            with mock.patch.object(help_command.shutil, "get_terminal_size", return_value=os.terminal_size((columns, 24))), \
+                    mock.patch.object(sys.stdout, "isatty", return_value=False):  # unstyled: colour codes would count as width
                 table = [line for line in help_command.render().splitlines() if line.startswith(" ")]
             self.assertLessEqual(max(len(line) for line in table), min(columns - 1, help_command.WIDTH), columns)
             for line in table:  # a row of a table starts with a name, every other line of it sits in the right column
@@ -295,7 +363,7 @@ class CommandLineTests(unittest.TestCase):
 
     def test_a_command_ends_politely_when_it_is_cancelled(self):
         with mock.patch.object(menu, "needs_setup", return_value=False), mock.patch.object(search, "main", side_effect=KeyboardInterrupt), \
-                self.assertRaises(SystemExit) as stop:
+                mock.patch.object(sys.stdout, "isatty", return_value=False), self.assertRaises(SystemExit) as stop:  # on a terminal the message is printed instead
             cli.main(["search", "x"])
         self.assertIn("Search cancelled.", str(stop.exception.code))
 
@@ -354,9 +422,9 @@ class MenuTests(IsolatedHome):
         self.assertNotIn(menu.SEARCH[1], without)
         self.assertNotIn(menu.SCAN[1], without)
         self.assertNotIn(menu.DELETE_FOLDER[1], without)
-        self.assertEqual(without[0], menu.ADD_FOLDER[1])
+        self.assertEqual(without[0], menu.MANAGE_FOLDERS[1])
         with_folder = [choice.value for choice in menu.choices(folders=True)]
-        self.assertEqual(with_folder[:4], [menu.SEARCH[1], menu.ADD_FOLDER[1], menu.SCAN[1], menu.DELETE_FOLDER[1]])
+        self.assertEqual(with_folder[:3], [menu.SEARCH[1], menu.SCAN[1], menu.MANAGE_FOLDERS[1]])
 
     def test_search_is_only_offered_once_an_image_is_indexed(self):
         self.assertNotIn(menu.SEARCH[1], [choice.value for choice in menu.choices(folders=True, indexed=False)])
@@ -383,15 +451,59 @@ class MenuTests(IsolatedHome):
     def test_adding_a_folder_runs_add_which_asks_for_it(self):
         self.assertEqual(self._choose(menu.ADD_FOLDER[1]), ["add"])
 
+    def _choose_in_order(self, *choices):
+        """Run the menu with each of ``choices`` picked in turn; returns the arguments the command got (None if none ran)."""
+        with mock.patch.object(menu.questionary, "select") as select, mock.patch.object(menu, "failed_count", return_value=0), \
+                mock.patch.object(menu, "has_folders", return_value=True), mock.patch.object(menu.subprocess, "Popen") as popen:
+            select.return_value.ask.side_effect = list(choices)
+            popen.return_value.wait.return_value = 0
+            try:
+                menu.main()
+            except SystemExit:
+                pass
+        return popen.call_args.args[0][3:] if popen.called else None
+
+    def test_manage_folders_opens_a_menu_with_add_and_delete(self):
+        self.assertEqual(self._choose_in_order(menu.MANAGE_FOLDERS[1], menu.ADD_FOLDER[1]), ["add"])
+        self.assertEqual(self._choose_in_order(menu.MANAGE_FOLDERS[1], menu.DELETE_FOLDER[1]), ["delete"])
+
+    def test_back_in_manage_folders_returns_to_the_main_menu(self):
+        self.assertEqual(self._choose_in_order(menu.MANAGE_FOLDERS[1], menu.BACK, menu.SCAN[1]), ["scan"])
+        self.assertIsNone(self._choose_in_order(menu.MANAGE_FOLDERS[1], menu.BACK, menu.EXIT))
+
     def test_other_choices_run_as_they_are(self):
         self.assertEqual(self._choose(menu.SCAN[1]), ["scan"])
 
     def test_help_and_settings_are_always_offered_just_before_exit_settings_last(self):
         for failed in (0, 3):
-            values = [choice.value for choice in menu.choices(failed, remembered=failed)]
+            values = [choice.value for choice in menu.choices(failed)]
             self.assertEqual(values[-3:], [menu.HELP[1], menu.SETTINGS[1], menu.EXIT])
         self.assertEqual(self._choose(menu.HELP[1]), ["help"])
         self.assertEqual(self._choose(menu.SETTINGS[1]), ["settings"])
+
+    def test_open_after_indexing_opens_the_menu_only_in_a_terminal(self):
+        for stdin, stdout, opened in ((True, True, True), (False, True, False), (True, False, False)):
+            with mock.patch.object(menu.sys.stdin, "isatty", return_value=stdin), mock.patch.object(menu.sys.stdout, "isatty", return_value=stdout), \
+                    mock.patch.object(menu, "main") as main:
+                menu.open_after_indexing()
+            self.assertEqual(main.called, opened)
+
+    def test_the_menu_after_indexing_opens_after_a_blank_line(self):
+        calls = []
+        with mock.patch.object(menu.sys.stdin, "isatty", return_value=True), mock.patch.object(menu.sys.stdout, "isatty", return_value=True), \
+                mock.patch.object(menu.questionary, "print", side_effect=lambda *a, **k: calls.append(("print", a))), \
+                mock.patch.object(menu, "main", side_effect=lambda: calls.append("menu")):
+            menu.open_after_indexing()
+        self.assertEqual(calls, [("print", ("",)), "menu"])
+
+    def test_back_in_a_command_shows_the_main_menu_again(self):
+        with mock.patch.object(menu.questionary, "select") as select, mock.patch.object(menu, "failed_count", return_value=0), \
+                mock.patch.object(menu.subprocess, "Popen") as popen:
+            select.return_value.ask.side_effect = [menu.SETTINGS[1], menu.EXIT]
+            popen.return_value.wait.return_value = menu.BACK_EXIT_CODE
+            menu.main()
+        self.assertEqual(popen.call_count, 1)
+        self.assertEqual(select.call_count, 2)
 
     def test_exit_closes_the_menu_without_running_anything(self):
         with mock.patch.object(menu.questionary, "select") as select, mock.patch.object(menu, "failed_count", return_value=0), \

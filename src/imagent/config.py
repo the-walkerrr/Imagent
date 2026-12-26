@@ -27,8 +27,8 @@ def _data_dir() -> Path:
 IMAGENT_HOME: Path = _data_dir()
 DB_PATH: Path = IMAGENT_HOME / "imagent.db"
 CONFIG_PATH: Path = IMAGENT_HOME / "config.json"
-# Programs that setup installs for Imagent (Ollama, when the computer has none) live here, beside the data folder and not in it:
-# uninstall deletes the data folder first and then asks whether to keep each program.
+# Programs that setup installs for Imagent (Ollama, when the computer has none or its Ollama is too old for the models) live here, beside the data folder and not in it:
+# uninstall deletes the data folder first and then removes each program, without asking again.
 TOOLS_DIR: Path = IMAGENT_HOME.with_name(IMAGENT_HOME.name + "-tools")
 
 
@@ -116,8 +116,8 @@ def installed_tools() -> list[dict]:
 
 
 # --- Ollama program ------------------------------------------------------------
-# The Ollama that setup installs when the computer has none (or an older one than Imagent needs): the official standalone build
-# for this OS and CPU, from Ollama's own release, pinned to one version. The release lists the SHA-256 of every file in its
+# The Ollama that setup installs when the computer has none, or when the one it has is too old for a model (the model says so itself,
+# in the `requires` of its manifest): the official standalone build for this OS and CPU, from Ollama's own release, pinned to one version. The release lists the SHA-256 of every file in its
 # sha256sum.txt; that list is checked against the one sum pinned here, so the file names and their sums are read from the list
 # and none of them is written in this code. Running it needs no administrator rights and no change to PATH, and removing it is
 # deleting its folder.
@@ -187,8 +187,33 @@ def private_ollama_binary() -> str | None:
     return None
 
 
+# Which Ollama Imagent uses is chosen once, by setup, and kept in config.json: the user's own ("system") whenever it can run the
+# models, Imagent's own copy ("private") when it cannot. The private one listens on an address of its own, so it never meets an
+# Ollama of the user's that is running, and keeps its models in its own folder, so removing it removes them.
+OLLAMA_RUNTIME_KEY = "ollama_runtime"
+PRIVATE_OLLAMA_HOST = "http://127.0.0.1:11435"
+
+
+def ollama_runtime() -> str:
+    """"system" or "private": the Ollama setup chose. "" when none was chosen (setup of an earlier Imagent, which used its own copy when it had one)."""
+    value = load_config().get(OLLAMA_RUNTIME_KEY)
+    return value if value in ("system", "private") else ""
+
+
+def uses_private_ollama() -> bool:
+    """True when the Ollama Imagent runs is its own copy, not the user's."""
+    runtime = ollama_runtime()
+    return runtime == "private" or (runtime == "" and private_ollama_binary() is not None)
+
+
 def ollama_binary() -> str | None:
-    """The `ollama` program Imagent runs: its own copy when setup installed one (the models are in that copy's folder), otherwise the one on PATH."""
+    """The `ollama` program Imagent runs: the one setup chose (see ollama_runtime), which is its own copy (the models are in that
+    copy's folder) or the one on PATH. With none chosen, its own copy when it has one, otherwise the one on PATH."""
+    runtime = ollama_runtime()
+    if runtime == "private":
+        return private_ollama_binary()
+    if runtime == "system":
+        return shutil.which("ollama")
     return private_ollama_binary() or shutil.which("ollama")
 
 
@@ -200,7 +225,7 @@ def ollama_environment(host: str | None) -> dict | None:
     extra = {}
     if host:  # otherwise the server listens on its default port, not the saved one
         extra["OLLAMA_HOST"] = host
-    if private_ollama_binary():
+    if uses_private_ollama():
         extra["OLLAMA_MODELS"] = str(OLLAMA_DIR / "models")  # explicit, so an OLLAMA_MODELS of the user's own cannot send them elsewhere
         extra["HOME"] = extra["USERPROFILE"] = str(OLLAMA_DIR / "home")  # USERPROFILE is the home on Windows
     return {**os.environ, **extra} if extra else None

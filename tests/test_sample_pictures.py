@@ -219,7 +219,7 @@ class SetupStepTests(unittest.TestCase):
     def test_the_outcome_is_told_in_one_line(self):
         said = self.run_step(unpack=mock.Mock(return_value=3), make_extremes=mock.Mock(return_value={}),
                              check_pictures=mock.Mock(return_value={"read": 5, "damaged": 3}))
-        self.assertIn("✓ Checked 8 test pictures: 3 damaged, 5 read.", said)
+        self.assertIn("\n✓ Models and test images are working.", said)
 
     def test_a_picture_that_came_to_the_wrong_outcome_is_shown_as_a_warning(self):
         def check(folder, expected, say):

@@ -2,7 +2,7 @@
 """
 imagent/commands/forget.py — Imagent: delete what it remembers about pictures that were deleted, after two confirmations.
 
-Run by ``imagent forget``, and offered by the menu when something is remembered. It deletes the kept analyses of deleted pictures
+Run by ``imagent forget``, and offered by Settings when something is remembered. It deletes the kept analyses of deleted pictures
 (``deleted_analyses``). The indexed pictures, the folders and the user's choice of how many deleted pictures to remember are not touched,
 so pictures deleted from now on are remembered again, up to that number.
 """
@@ -13,7 +13,8 @@ import sys
 
 from imagent import config
 from imagent.db.connection import init_db
-from imagent.db.operations import clear_deleted_analyses, count_deleted_analyses
+from imagent.commands.uninstall import _bold  # the same look as the uninstall questions
+from imagent.db.operations import clear_deleted_analyses, count_deleted_analyses, get_keep_deleted
 from imagent.pipeline.console import make_output_safe
 from imagent.pipeline.locking import AlreadyRunning, is_running, single_instance
 
@@ -21,10 +22,11 @@ CANCELLED = "Cancelled. Nothing was deleted."
 
 
 def confirm_twice(remembered: int) -> bool:
-    """Ask two different questions; any wrong answer cancels everything."""
-    if input("\n  Confirmation 1 of 2. Do you want to forget everything above? Type yes: ").strip().lower() != "yes":
+    """Ask two different questions, worded like the uninstall ones; any wrong answer cancels everything."""
+    print(f"\n  {_bold('Confirmation')}")
+    if input("  1/2  Do you want to forget the deleted pictures above? Type yes: ").strip().lower() != "yes":
         return False
-    if input("  Confirmation 2 of 2. How many deleted pictures will be forgotten? (see above): ").strip() != str(remembered):
+    if input("  2/2  How many deleted pictures will be forgotten? (see the number above): ").strip() != str(remembered):
         print("  That is not the number above.")
         return False
     return True
@@ -43,13 +45,11 @@ def main() -> None:
         if not remembered:
             print("Imagent does not remember any deleted pictures.")
             return
-        print("\n" + "=" * 64)
-        print("  THIS DELETES WHAT IMAGENT REMEMBERS ABOUT DELETED PICTURES")
-        print("=" * 64)
-        print(f"  Deleted pictures remembered   {remembered}   (their descriptions and search data)")
-        print("=" * 64)
-        print("  If one of them comes back later, it will be analysed again. Your indexed pictures and your choice")
-        print("  of how many deleted pictures to remember are not touched.")
+        limit = get_keep_deleted(conn)  # None or 0: nothing is meant to be remembered, so there is no limit to show
+        print(f"\n  {_bold('Deleted pictures remembered')}  {remembered}{f'/{limit}' if limit else ''}\n")
+        print("  Imagent remembers deleted pictures, so it can skip them if they come back.")
+        print("  Forgetting erases this, and they would be analysed again.")
+        print("  This cannot be undone.")
         if not confirm_twice(remembered):
             sys.exit(f"\n{CANCELLED}")
         try:

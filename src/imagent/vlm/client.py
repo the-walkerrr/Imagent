@@ -24,9 +24,6 @@ from imagent.os_specific.process import background_process_options
 
 _FIRST_POLL_PAUSE = 0.2  # seconds between the first questions to a server that was just started; it doubles up to one second
 
-# Structured output (the JSON schema sent with each request) arrived in Ollama 0.5.0.
-MIN_OLLAMA_VERSION = (0, 5, 0)
-
 
 class NotReady(Exception):
     """Setup is incomplete or Ollama cannot serve the locked models; the message tells the user what to do."""
@@ -213,13 +210,6 @@ def check_ready(conn, roles: tuple[str, ...]) -> tuple[ollama.Client, dict]:
                         if is_local(config.OLLAMA_HOST) and not config.ollama_binary() else " Start Ollama and try again.")
         raise NotReady(f"Cannot reach Ollama at {config.OLLAMA_HOST} ({short_error(exc)}).{install_hint}") from exc
 
-    version = server_version(config.OLLAMA_HOST)
-    if version is not None and version < MIN_OLLAMA_VERSION:
-        raise NotReady(
-            f"Your Ollama is version {'.'.join(map(str, version))}, which is too old: Imagent needs "
-            f"{'.'.join(map(str, MIN_OLLAMA_VERSION))} or newer. Update it from https://ollama.com/download and try again."
-        )
-
     for role in roles:
         name = settings[f"{role}_model"]
         digest = installed.get(name)
@@ -252,6 +242,15 @@ PIN_PREFIX = "imagent-pin/"
 
 def is_pinned(name: str) -> bool:
     return name.startswith(PIN_PREFIX)
+
+
+def display_name(name: str) -> str:
+    """The name to show the user for ``name``: a pinned copy is shown as the model it was copied from, so the copy is never mentioned."""
+    if not is_pinned(name):
+        return name
+    pins = config.load_install_record().get("pinned_models")
+    base = pins.get(name) if isinstance(pins, dict) else None
+    return base if isinstance(base, str) and base else name[len(PIN_PREFIX):]
 
 
 def pinned_name(model: str, digest: str) -> str:

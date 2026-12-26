@@ -198,19 +198,6 @@ class ReadinessTests(IsolatedHome):
             with self.assertRaisesRegex(NotReady, "config.json"):
                 check_ready(conn, ("vlm",))
 
-    def test_an_old_ollama_is_refused_with_the_fix(self):
-        conn = self.connect()
-        with conn:
-            set_model_settings(conn, self.SETTINGS)
-            set_device_settings(conn, DEVICE, None)
-        listing = mock.Mock(models=[mock.Mock(model="v:latest", digest="d")])
-        fake = mock.Mock(list=mock.Mock(return_value=listing))
-        with mock.patch.object(config, "OLLAMA_HOST", "http://localhost:11434"), \
-                mock.patch.object(vlm_client, "make_client", return_value=fake), \
-                mock.patch.object(vlm_client, "server_version", return_value=(0, 3, 0)):
-            with self.assertRaisesRegex(NotReady, "too old"):
-                check_ready(conn, ("vlm",))
-
 
 if __name__ == "__main__":
     unittest.main()

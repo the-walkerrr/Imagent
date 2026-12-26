@@ -1208,8 +1208,10 @@ def _scan_and_report(root: Path) -> None:
               f"  Deleted them?     Run {config.SCAN_COMMAND} and answer y to delete their index.")
 
 
-def _scan_folders(roots: list[Path]) -> None:
-    """Scan each folder and print what changed in it, then offer to index what is pending."""
+def _scan_folders(roots: list[Path]) -> bool:
+    """Scan each folder and print what changed in it, then offer to index what is pending.
+
+    True when the pictures are indexed at the end (nothing was pending, or indexing ran); False when indexing was skipped or is running elsewhere."""
     bold = sys.stdout.isatty() and os.environ.get("TERM") != "dumb" and "NO_COLOR" not in os.environ  # as in _scan_and_report
     title = "List of folders added for scan:"
     _requeue_readable_pictures()
@@ -1221,18 +1223,19 @@ def _scan_folders(roots: list[Path]) -> None:
     backlog_size = _pending_count()
     if backlog_size == 0:
         _say_if_all_indexed()
-        return
+        return True
     if is_running("indexing"):  # said now, not after the question: the lock is checked again when it is taken, in case one starts meanwhile
         print(f"{backlog_size} file(s) are pending indexing, but indexing is already running in another window. "
               f"Wait for it to finish, then run {config.SCAN_COMMAND} again.")
-        return
+        return False
     if _ask_yes_no(
         f"{backlog_size} file(s) in the backlog are pending indexing. "
         "Run indexing now? [y/N]: "
     ):
         _index_until_nothing_is_pending(lambda: _rescan(roots))
-    else:
-        print(f"\nSkipping indexing. Run {config.SCAN_COMMAND} later to process the backlog.")
+        return True
+    print(f"\nSkipping indexing. Run {config.SCAN_COMMAND} later to process the backlog.")
+    return False
 
 
 def _requeue_readable_pictures() -> None:
@@ -1362,7 +1365,14 @@ def _ask_for_folder(added: list[str]) -> str:
 
 
 def main() -> None:
-    """Scan every folder that was added, then offer to index what was found."""
+    """Scan every folder that was added, offer to index what was found, and open the main menu once the pictures are indexed (in a terminal)."""
+    if scan_everything():
+        from imagent.commands import menu  # the menu does not import this module, but it is only needed here
+        menu.open_after_indexing()
+
+
+def scan_everything() -> bool:
+    """Scan every folder that was added, then offer to index what was found; True when the pictures are indexed at the end (see ``_scan_folders``)."""
     make_output_safe()
     saved = added_folders()
     if not saved:
@@ -1370,12 +1380,12 @@ def main() -> None:
             sys.exit(f'No folders have been added yet. Run: {config.ADD_COMMAND} "folder path"')
         print()
         print("No folders have been added yet, so there is nothing to scan. Add one now and it is scanned and indexed.")
-        add()
-        return
+        add()  # its own menu follows, which opens the main menu after indexing
+        return False
     roots = _scannable(saved)
     if not roots:
         sys.exit("Error: none of the folders added before can be read.")
-    _scan_folders(roots)
+    return _scan_folders(roots)
 
 
 def add_folder(folder: str | None = None) -> Path:
@@ -1395,8 +1405,8 @@ def add_folder(folder: str | None = None) -> Path:
     return root
 
 
-def scan_and_index(root: Path) -> None:
-    """Scan the added folder ``root``, print what changed in it, then index the pictures it has pending."""
+def scan_and_index(root: Path) -> bool:
+    """Scan the added folder ``root``, print what changed in it, then index the pictures it has pending; True when that is done (it ends the program instead if indexing cannot run)."""
     _scan_and_report(root)
     print()
     conn = init_db(str(config.DB_PATH))
@@ -1406,6 +1416,7 @@ def scan_and_index(root: Path) -> None:
     finally:
         conn.close()
     _index_until_nothing_is_pending(lambda: _scan_and_report(root), {root_id})
+    return True
 
 
 def add(folder: str | None = None) -> None:

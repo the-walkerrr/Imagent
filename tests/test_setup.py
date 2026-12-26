@@ -12,6 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from ollama import ResponseError
 from prompt_toolkit.application import create_app_session
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
@@ -83,20 +84,20 @@ class ModelScreenTests(unittest.TestCase):
                 watchdog.cancel()
 
     def test_names_are_typed_in_the_rows_in_order(self):
-        keys = "a:1\rb:2\rc:3\r" + self.DOWN + self.ENTER  # then Down from "Ask AI" to Continue
-        self.assertEqual(self.run_screen(keys), ("a:1", "b:2", "c:3"))
+        keys = "a:1\rb:2\rc:3\r" + self.DOWN + self.ENTER  # rows: vision, text, embedding; then Down from "Ask AI" to Continue
+        self.assertEqual(self.run_screen(keys), ("a:1", "c:3", "b:2"))
 
-    def test_names_that_are_already_set_are_kept_and_the_first_row_is_where_you_start(self):
-        keys = self.DOWN * 4 + self.ENTER  # from the VLM row: embedding, text, Ask AI, Continue
+    def test_names_that_are_already_set_are_kept_and_you_start_on_continue(self):
+        keys = self.ENTER  # all three are filled in, so the screen opens on Continue
         self.assertEqual(self.run_screen(keys, "a:1", "b:2", "c:3"), ("a:1", "b:2", "c:3"))
 
     def test_a_pasted_line_with_a_label_is_cleaned(self):
         keys = "VLM_1=`a:1`\rb:2\rc:3\r" + self.DOWN + self.ENTER
-        self.assertEqual(self.run_screen(keys), ("a:1", "b:2", "c:3"))
+        self.assertEqual(self.run_screen(keys), ("a:1", "c:3", "b:2"))
 
     def test_a_bad_name_keeps_you_in_the_row_until_it_is_fixed_or_cleared(self):
         keys = "bad name\r" + self.CLEAR_LINE + "a:1\rb:2\rc:3\r" + self.DOWN + self.ENTER
-        self.assertEqual(self.run_screen(keys), ("a:1", "b:2", "c:3"))
+        self.assertEqual(self.run_screen(keys), ("a:1", "c:3", "b:2"))
 
     def test_continue_does_nothing_until_all_three_names_are_set(self):
         keys = (
@@ -105,7 +106,7 @@ class ModelScreenTests(unittest.TestCase):
             + self.DOWN + "a:1\rb:2\r"     # wrap to the VLM row, fill it and the embedding row (focus ends on the text row)
             + self.DOWN * 2 + self.ENTER   # Ask AI, Continue
         )
-        self.assertEqual(self.run_screen(keys), ("a:1", "b:2", "c:3"))
+        self.assertEqual(self.run_screen(keys), ("a:1", "c:3", "b:2"))
 
     def test_asking_the_ai_adds_the_paste_row_and_a_good_paste_fills_all_three(self):
         keys = self.DOWN * 3 + self.ENTER + "a:1,b:2,c:3\r"  # Ask AI, paste: no separate Continue
@@ -446,7 +447,8 @@ class ChoosingAgainAfterAFailureTests(IsolatedHome):
         with mock.patch.object(setup, "ask_models", side_effect=ask), \
                 mock.patch.object(setup, "review_models", return_value=(True, set())), \
                 mock.patch.object(setup, "download_and_verify", side_effect=lambda *args: next(outcomes)), \
-                mock.patch.object(setup, "step"), mock.patch.object(setup, "say"):
+                mock.patch.object(setup, "step"), mock.patch.object(setup, "say"), \
+                mock.patch.object(setup, "ensure_ollama_installed"):
             settings, host = setup.choose_models("http://localhost:11434")
         self.assertEqual(settings, {"vlm_model": "v:1b"})
         self.assertEqual(asked[0], ("", "", "", {}))
@@ -467,7 +469,8 @@ class ResumingSetupTests(IsolatedHome):
         patches = [mock.patch.object(setup, "ask_models", side_effect=ask),
                    mock.patch.object(setup, "review_models", return_value=review),
                    mock.patch.object(setup, "download_and_verify", return_value=outcome),
-                   mock.patch.object(setup, "step"), mock.patch.object(setup, "say")]
+                   mock.patch.object(setup, "step"), mock.patch.object(setup, "say"), \
+                mock.patch.object(setup, "ensure_ollama_installed")]
         mocks = []
         for patcher in patches:
             mocks.append(patcher.start())
@@ -480,10 +483,21 @@ class ResumingSetupTests(IsolatedHome):
         with mock.patch.object(setup, "download_and_verify", side_effect=lambda *a: seen.append(config.load_config()) or (None, {})):
             with mock.patch.object(setup, "ask_models", side_effect=[("v:1b", "e:1b", "t:1b"), KeyboardInterrupt]), \
                     mock.patch.object(setup, "review_models", return_value=(True, set())), \
-                    mock.patch.object(setup, "step"), mock.patch.object(setup, "say"):
+                    mock.patch.object(setup, "step"), mock.patch.object(setup, "say"), \
+                mock.patch.object(setup, "ensure_ollama_installed"):
                 with self.assertRaises(KeyboardInterrupt):
                     setup.choose_models("http://localhost:11434")
         self.assertEqual(seen[0]["pending_models"], {"vlm": "v:1b", "embedding": "e:1b", "text": "t:1b"})
+
+    def test_ollama_is_chosen_after_the_models_are_confirmed_and_before_they_are_downloaded(self):
+        order = []
+        with mock.patch.object(setup, "ask_models", return_value=("v:1b", "e:1b", "t:1b")), \
+                mock.patch.object(setup, "review_models", side_effect=lambda *a: order.append("review") or (True, set())), \
+                mock.patch.object(setup, "ensure_ollama_installed", side_effect=lambda **kw: order.append(("ollama", kw["models"]))), \
+                mock.patch.object(setup, "download_and_verify", side_effect=lambda *a: order.append("download") or ({"vlm_model": "v:1b"}, {})), \
+                mock.patch.object(setup, "step"), mock.patch.object(setup, "say"):
+            setup.choose_models("http://localhost:11434")
+        self.assertEqual(order, ["review", ("ollama", ("v:1b", "e:1b", "t:1b")), "download"])
 
     def test_the_next_run_fills_in_the_names_and_still_asks_for_confirmation(self):
         config.save_config({"ollama_host": "http://localhost:11434",
@@ -498,7 +512,8 @@ class ResumingSetupTests(IsolatedHome):
         with mock.patch.object(setup, "ask_models", side_effect=[("v:1b", "e:1b", "t:1b"), ("v:1b", "e2:1b", "t:1b"), KeyboardInterrupt]), \
                 mock.patch.object(setup, "review_models", side_effect=[(False, {"e:1b"}), (True, set())]), \
                 mock.patch.object(setup, "download_and_verify", return_value=(None, {"t:1b": "did not work."})), \
-                mock.patch.object(setup, "step"), mock.patch.object(setup, "say"):
+                mock.patch.object(setup, "step"), mock.patch.object(setup, "say"), \
+                mock.patch.object(setup, "ensure_ollama_installed"):
             with self.assertRaises(KeyboardInterrupt):
                 setup.choose_models("http://localhost:11434")
         self.assertEqual(config.load_config()["pending_models"], {"vlm": "v:1b", "embedding": "e2:1b", "text": ""})
@@ -572,7 +587,9 @@ class AskAboutMemoryTests(unittest.TestCase):
     def test_measuring_the_computer_asks_this_question_when_memory_runs_out(self):
         with mock.patch("imagent.vlm.calibration.calibrate", return_value=DEVICE) as calibrate, mock.patch.object(setup, "say"):
             setup.measure_computer(object(), "vlm", "emb")
-        self.assertIs(calibrate.call_args.kwargs["on_out_of_memory"], setup._ask_about_memory)
+        with mock.patch.object(setup, "_ask_about_memory", return_value=True) as ask:
+            self.assertTrue(calibrate.call_args.kwargs["on_out_of_memory"](1536, 4_000_000_000, 2_500_000_000))
+        ask.assert_called_once_with(1536, 4_000_000_000, 2_500_000_000)
 
 
 class TestPicturesAreRemovedTests(IsolatedHome):
@@ -638,15 +655,15 @@ class KeepDeletedQuestionTests(IsolatedHome):
     def test_the_choices_are_the_offered_numbers_with_none_among_them_and_nothing_is_typed(self):
         self.answers(500)
         self.assertEqual(setup.ask_keep_deleted(), 500)
-        self.assertEqual(setup.KEEP_DELETED_CHOICES, (0, 100, 500, 1000, 2000, 5000))
+        self.assertEqual(setup.KEEP_DELETED_CHOICES, (0, 100, 500, 1000, 2000))
         self.assertEqual(len(self.questions), 1)  # one menu; no second question for a typed number
 
     def test_the_explanation_says_why_remembering_helps(self):
         self.answers(100)
         setup.ask_keep_deleted()
         text = " ".join(call.args[0] for call in self.said.call_args_list)
-        self.assertIn("does not have to be analysed again", text)
-        self.assertIn("oldest are forgotten first", text)
+        self.assertIn("does not have to analyse them again", text)
+        self.assertEqual(self.said.call_count, 1)
 
     def test_the_answer_is_stored(self):
         self.answers(2000)
@@ -904,4 +921,213 @@ class DownloadProgressTests(IsolatedHome):
             digest = setup._download_file(source.as_uri(), target)
         self.assertEqual(digest, _sha256(source))
         self.assertEqual(target.read_bytes(), source.read_bytes())
+
+
+SYSTEM_HOST = "http://localhost:11434"
+
+
+class MovingToImagentsOwnOllamaTests(IsolatedHome):
+    """The user's Ollama is used first. When it is too old for a model, nothing of Imagent's stays in it, and everything is
+    downloaded again with Imagent's own copy of Ollama."""
+
+    def setUp(self):
+        super().setUp()
+        self.servers = {SYSTEM_HOST: FakeOllama(installed=["t:1b"]), config.PRIVATE_OLLAMA_HOST: FakeOllama()}  # t:1b: the user had it
+        self.versions = {SYSTEM_HOST: (0, 30, 0), config.PRIVATE_OLLAMA_HOST: (0, 40, 17)}
+        self.requires = {}
+        self.install = mock.Mock()
+        patchers = (mock.patch.object(setup, "ollama_client", side_effect=lambda host: contextlib.nullcontext(self.servers[host])),
+                    mock.patch.object(setup, "_pull_with_progress", side_effect=lambda client, name: client.pull(name)),
+                    mock.patch.object(setup, "say"),
+                    mock.patch.object(setup, "install_ollama", self.install),
+                    mock.patch("imagent.vlm.client.server_version", side_effect=lambda host: self.versions[host]),
+                    mock.patch.object(setup, "fetch_model_requires", side_effect=lambda name: self.requires.get(name)),
+                    mock.patch.object(setup, "measure_computer", return_value=({**DEVICE}, None)))
+        self.say = patchers[2].start()
+        for patcher in patchers[:2] + patchers[3:]:
+            patcher.start()
+        for patcher in patchers:
+            self.addCleanup(patcher.stop)
+        config.save_config({"ollama_runtime": "system"})
+        self.system, self.private = self.servers[SYSTEM_HOST], self.servers[config.PRIVATE_OLLAMA_HOST]
+
+    def run_setup(self, host=SYSTEM_HOST):
+        return setup.download_and_verify(host, "v:1b", "e:1b", "t:1b")
+
+    def refuse_on_system(self, name, text="The model you are attempting to pull requires a newer version of Ollama."):
+        real = self.system.pull
+
+        def pull(model, stream=True):
+            if model == name:
+                raise ResponseError(text, 412)
+            return real(model, stream=stream)
+        self.system.pull = pull
+
+    def models(self, server):
+        return sorted(name for name in server.models if not name.startswith("imagent-pin/"))
+
+    def test_a_model_that_asks_for_a_newer_ollama_is_known_before_anything_is_downloaded(self):
+        self.requires = {"v:1b": (0, 32, 12), "e:1b": (0, 30, 0)}
+        settings, problems = self.run_setup()
+        self.assertEqual(problems, {})
+        self.assertIsNotNone(settings)
+        self.assertEqual(self.models(self.system), ["t:1b"])  # not a model was downloaded into it, and not one was removed
+        self.assertEqual(self.system.deleted, [])
+        self.assertEqual(self.models(self.private), ["e:1b", "t:1b", "v:1b"])
+        self.install.assert_called_once_with()
+
+    def test_the_choice_is_kept_so_that_everything_after_setup_uses_imagents_own_ollama(self):
+        self.requires = {"v:1b": (0, 32, 12)}
+        self.run_setup()
+        self.assertEqual((config.ollama_runtime(), config.load_config()["ollama_host"]), ("private", config.PRIVATE_OLLAMA_HOST))
+
+    def test_an_ollama_that_is_new_enough_is_used_as_it_is(self):
+        self.requires = {"v:1b": (0, 30, 0)}
+        settings, problems = self.run_setup()
+        self.assertEqual(problems, {})
+        self.assertIsNotNone(settings)
+        self.assertEqual(self.models(self.system), ["e:1b", "t:1b", "v:1b"])
+        self.assertEqual(self.models(self.private), [])
+        self.install.assert_not_called()
+        self.assertEqual(config.ollama_runtime(), "system")
+
+    def test_the_newest_of_the_versions_asked_for_decides_and_a_model_the_user_had_is_not_asked_about(self):
+        self.requires = {"v:1b": (0, 31, 0), "e:1b": (0, 35, 2), "t:1b": (9, 9, 9)}  # t:1b is on the user's Ollama already
+        with self.assertRaises(setup.NeedsNewerOllama) as raised:
+            setup._check_models_can_be_pulled(self.system, SYSTEM_HOST, ["v:1b", "e:1b", "t:1b"])
+        self.assertEqual((raised.exception.model, raised.exception.requires), ("e:1b", (0, 35, 2)))
+
+    def test_nothing_is_decided_when_the_version_cannot_be_told(self):
+        self.versions[SYSTEM_HOST] = None  # a development build, or a server that does not answer
+        self.requires = {"v:1b": (9, 0, 0)}
+        setup._check_models_can_be_pulled(self.system, SYSTEM_HOST, ["v:1b", "e:1b", "t:1b"])
+
+    def test_a_refused_download_takes_back_only_what_imagent_put_in_the_users_ollama(self):
+        self.refuse_on_system("e:1b")  # nothing said it beforehand: the registry refuses it at the second model
+        settings, problems = self.run_setup()
+        self.assertEqual(problems, {})
+        self.assertEqual(self.models(self.system), ["t:1b"])  # v:1b came and went; t:1b was the user's
+        self.assertEqual(sorted(name for name in self.system.deleted if not name.startswith("imagent-pin/")), ["v:1b"])
+        self.assertNotIn("t:1b", self.system.deleted)
+        self.assertEqual(self.models(self.private), ["e:1b", "t:1b", "v:1b"])
+        self.assertIsNotNone(settings)
+
+    def test_what_the_uninstaller_will_remove_is_what_imagent_put_where_it_lives_now(self):
+        self.refuse_on_system("e:1b")
+        self.run_setup()
+        record = config.load_install_record()
+        self.assertEqual(sorted(name for name in record["ollama_models"] if not name.startswith("imagent-pin/")), ["e:1b", "t:1b", "v:1b"])
+        self.assertTrue(all(name in self.private.models for name in record["ollama_models"]))  # none is left on the list for the user's Ollama
+
+    def test_the_programs_own_refusal_is_known_too(self):
+        self.refuse_on_system("v:1b", "model requires ollama version v0.32.12 or newer (current version is v0.30.0)")
+        settings, problems = self.run_setup()
+        self.assertIsNotNone(settings)
+        self.assertEqual(self.models(self.system), ["t:1b"])
+        self.install.assert_called_once_with()
+
+    def test_an_ollama_too_old_to_say_what_a_model_can_do_is_too_old(self):
+        self.system.show = lambda name: SimpleNamespace(capabilities=None)
+        settings, problems = self.run_setup()
+        self.assertIsNotNone(settings)
+        self.assertEqual(self.models(self.system), ["t:1b"])
+        self.assertEqual(self.install.call_count, 1)
+
+    def test_another_failure_to_download_is_not_blamed_on_the_ollama(self):
+        self.refuse_on_system("v:1b", "no route to host")
+        settings, problems = self.run_setup()
+        self.assertEqual((settings, problems), (None, {}))
+        self.install.assert_not_called()
+        self.assertEqual(config.ollama_runtime(), "system")
+
+    def test_a_model_no_ollama_imagent_can_install_runs_is_the_models_problem_and_nothing_moves(self):
+        self.requires = {"v:1b": (9, 0, 0)}
+        settings, problems = self.run_setup()
+        self.assertIsNone(settings)
+        self.assertEqual(list(problems), ["v:1b"])
+        self.assertIn("9.0.0", problems["v:1b"])
+        self.assertIn(config.OLLAMA_VERSION, problems["v:1b"])
+        self.install.assert_not_called()
+        self.assertEqual(self.models(self.system), ["t:1b"])
+        self.assertEqual(config.ollama_runtime(), "system")
+
+    def test_imagents_own_ollama_that_refuses_a_model_makes_it_the_models_problem(self):
+        config.save_config({"ollama_runtime": "private", "ollama_host": config.PRIVATE_OLLAMA_HOST})
+        real = self.private.pull
+        self.private.pull = lambda model, stream=True: (_ for _ in ()).throw(ResponseError("requires a newer version of Ollama", 412)) \
+            if model == "v:1b" else real(model, stream=stream)
+        settings, problems = self.run_setup(config.PRIVATE_OLLAMA_HOST)
+        self.assertIsNone(settings)
+        self.assertEqual(list(problems), ["v:1b"])
+        self.install.assert_not_called()
+
+    def test_when_a_model_cannot_be_taken_off_the_users_ollama_setup_stops_and_the_model_stays_on_the_list(self):
+        self.refuse_on_system("e:1b")
+        self.system.delete = mock.Mock(side_effect=RuntimeError("busy"))
+        with self.assertRaises(SystemExit) as stopped:
+            self.run_setup()
+        self.assertIn("ollama rm", str(stopped.exception.code))
+        self.assertIn("v:1b", config.load_install_record()["ollama_models"])  # still Imagent's to remove, so the uninstaller does
+        self.install.assert_not_called()
+        self.assertEqual(config.ollama_runtime(), "system")
+
+    def test_a_computer_whose_models_were_all_the_users_leaves_the_users_ollama_exactly_as_it_was(self):
+        self.servers[SYSTEM_HOST] = self.system = FakeOllama(installed=["v:1b", "e:1b", "t:1b"])
+        self.requires = {"v:1b": (9, 0, 0)}  # nothing is downloaded, so what the registry says does not matter
+        settings, problems = self.run_setup()
+        self.assertEqual(problems, {})
+        self.assertEqual(self.models(self.system), ["e:1b", "t:1b", "v:1b"])
+        recorded = config.load_install_record().get("ollama_models", [])
+        self.assertEqual([name for name in recorded if not name.startswith("imagent-pin/")], [])  # only the fixed copies are Imagent's
+
+    def test_the_address_to_use_is_the_one_in_config_json_after_the_models_moved(self):
+        self.requires = {"v:1b": (0, 32, 12)}
+        results, real = [], setup.download_and_verify
+
+        def download(host, *models):
+            results.append(host)
+            return real(host, *models)
+        with mock.patch.object(setup, "ask_models", return_value=("v:1b", "e:1b", "t:1b")), \
+                mock.patch.object(setup, "review_models", return_value=(True, set())), \
+                mock.patch.object(setup, "step"), mock.patch.object(setup, "download_and_verify", side_effect=download):
+            settings, host = setup.choose_models(SYSTEM_HOST)
+        self.assertEqual(results, [SYSTEM_HOST, config.PRIVATE_OLLAMA_HOST])  # the system's first, then Imagent's own after the move
+        self.assertEqual(host, config.PRIVATE_OLLAMA_HOST)  # setup saves this as the address, so every later run goes there
+
+
+class WhatAModelAsksOfOllamaTests(unittest.TestCase):
+    def test_versions_are_read_from_what_the_registry_and_the_program_say(self):
+        self.assertEqual(setup._version_tuple("0.32.12"), (0, 32, 12))
+        self.assertEqual(setup._version_tuple("v0.32.12-rc1"), (0, 32, 12))
+        self.assertEqual(setup._version_tuple("model requires ollama version v0.32.12 or newer (current version is v0.30.0)"), (0, 32, 12))
+        for nothing in (None, "", "latest", 5):
+            self.assertIsNone(setup._version_tuple(nothing))
+
+    def test_both_refusals_ollama_gives_are_recognised_and_other_errors_are_not(self):
+        self.assertTrue(setup._too_old_message(ResponseError("pull model manifest: 412:\nThe model you are attempting to pull requires a newer version of Ollama.\n", 412)))
+        self.assertTrue(setup._too_old_message(RuntimeError("model requires ollama version v0.32.12 or newer (current version is v0.30.0)")))
+        self.assertFalse(setup._too_old_message(ResponseError("pull model manifest: 412: this model requires macOS", 412)))
+        self.assertFalse(setup._too_old_message(ResponseError("connection refused")))
+
+    def lookup(self, name, manifest=None, config_blob=None, error=None):
+        def get(path, accept="application/json"):
+            if error:
+                raise error
+            return manifest if "/manifests/" in path else config_blob
+        with mock.patch.object(setup, "_registry_get", side_effect=get) as registry:
+            return setup.fetch_model_requires(name), registry
+
+    def test_the_version_is_read_from_the_config_of_the_models_manifest(self):
+        found, registry = self.lookup("gemma3:4b", {"config": {"digest": "sha256:abc"}}, {"model_family": "gemma3", "requires": "0.30.0"})
+        self.assertEqual(found, (0, 30, 0))
+        self.assertEqual([call.args[0] for call in registry.call_args_list], ["library/gemma3/manifests/4b", "library/gemma3/blobs/sha256:abc"])
+
+    def test_a_model_that_asks_for_nothing_or_cannot_be_looked_up_gives_nothing(self):
+        self.assertIsNone(self.lookup("nomic-embed-text", {"config": {"digest": "sha256:abc"}}, {"model_family": "nomic-bert"})[0])
+        self.assertIsNone(self.lookup("x", {"layers": []}, {})[0])
+        self.assertIsNone(self.lookup("x", error=setup.RegistryUnreachable("offline"))[0])
+        self.assertIsNone(self.lookup("x", error=setup.ModelNotFound())[0])
+        found, registry = self.lookup("hf.co/user/model:Q4", {}, {})
+        self.assertIsNone(found)
+        registry.assert_not_called()  # another registry: nothing here can ask it
 

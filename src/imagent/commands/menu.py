@@ -5,14 +5,22 @@ imagent/commands/menu.py — Imagent: the menu that ``imagent`` opens when it is
 It only opens once setup is complete: when it is not, ``cli.py`` runs setup first (``needs_setup``), then opens the menu.
 It runs the chosen command and ends with that command's exit code; "Exit" just closes the menu. "Show the images that could not be indexed" is only
 offered when there are some (images are retried by themselves; this only tells the user which ones could not be indexed and why).
-"Forget the deleted pictures Imagent remembers" is only offered when it remembers some. "Scan folders and index images" and
-"Delete a folder" are only offered once a folder has been added (until then there is nothing to scan or delete). "Search your images" is only
+"Manage folders" (always offered) opens a second menu
+with "Add a folder", "Delete a folder" (only once a folder has been added) and "Back". "Scan folders and index images" is only offered once a
+folder has been added (until then there is nothing to scan). "Search your images" is only
 offered once some image is indexed (until then there is nothing to search). "Help" (``imagent help``) and "Settings" (``imagent settings``, which also holds Uninstall) are always offered, just before "Exit", Settings last.
+(Forgetting the deleted pictures Imagent remembers is in Settings, not here.)
+
+The IMAGENT banner (``show_header``) is printed by ``cli.py`` once, before the command or the menu runs; ``main`` here does not print it, so a menu that opens
+at the end of a scan or of setup does not repeat it.
+
+It also opens at the end of ``imagent search`` (when the user types exit, or after a single query), and of ``imagent scan``, and of a scan started from the menu that follows ``imagent add``, once the pictures are indexed (``open_after_indexing``; terminal only).
 
 """
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 
@@ -20,18 +28,21 @@ import questionary
 
 from imagent import config
 from imagent.db.connection import init_db
-from imagent.db.operations import count_deleted_analyses, count_embeddings, get_device_settings, get_exhausted_backlog, get_model_settings, list_roots
+from imagent.db.operations import count_embeddings, get_device_settings, get_exhausted_backlog, get_model_settings, list_roots
 from imagent.pipeline import console
 from imagent.pipeline.console import make_output_safe
 
 EXIT = "exit"
+FROM_MENU_ENV = "IMAGENT_FROM_MENU"  # set for a command the menu starts (a separate program): the banner is on the screen already, so it does not print it again
 
 SEARCH = ("Search your images", "search")
 ADD_FOLDER = ("Add a folder", "add")
 SCAN = ("Scan folders and index images", "scan")
 DELETE_FOLDER = ("Delete a folder", "delete")
+MANAGE_FOLDERS = ("Manage folders", "folders")  # not a command: it opens the folders menu
+BACK = "back"
+BACK_EXIT_CODE = 3  # what a command the menu started ends with when Back was picked in it: show the main menu again
 FAILED_COMMAND = "failed"
-FORGET_COMMAND = "forget"
 SETTINGS = ("Settings", "settings")
 HELP = ("Help: what each command does", "help")
 
@@ -55,7 +66,11 @@ TAGLINE = "Local image indexing and search tool."
 
 
 def show_header() -> None:
-    """The name in big letters with the one-line description under it, after a blank line so it never touches the command typed above."""
+    """The name in big letters with the one-line description under it, after a blank line so it never touches the command typed above.
+
+    Called once, by ``cli.py``, at the start of every run. Nothing in a command the menu started (the banner is on the screen above)."""
+    if os.environ.get(FROM_MENU_ENV):
+        return
     questionary.print("")
     questionary.print(LOGO, style="bold")
     questionary.print("")
@@ -69,18 +84,6 @@ def failed_count() -> int:
         conn = init_db(str(config.DB_PATH))
         try:
             return len(get_exhausted_backlog(conn, config.BACKLOG_MAX_ATTEMPTS))
-        finally:
-            conn.close()
-    except Exception:
-        return 0
-
-
-def remembered_count() -> int:
-    """How many deleted pictures Imagent remembers; 0 if that cannot be found out (the menu must always appear)."""
-    try:
-        conn = init_db(str(config.DB_PATH))
-        try:
-            return count_deleted_analyses(conn)
         finally:
             conn.close()
     except Exception:
@@ -131,30 +134,57 @@ def needs_setup() -> bool:
         return False
 
 
-def choices(failed: int = 0, remembered: int = 0, folders: bool = True, indexed: bool = True) -> list:
+def choices(failed: int = 0, folders: bool = True, indexed: bool = True) -> list:
     shown = [(f"Show the {failed} image(s) that could not be indexed", FAILED_COMMAND)] if failed else []
-    forget = [(f"Forget the {remembered} deleted picture(s) Imagent remembers", FORGET_COMMAND)] if remembered else []
-    entries = ([*([SEARCH] if indexed else []), ADD_FOLDER, SCAN, DELETE_FOLDER] if folders else [ADD_FOLDER]) + shown + forget + [HELP, SETTINGS, ("Exit", EXIT)]
+    entries = ([*([SEARCH] if indexed else []), SCAN, MANAGE_FOLDERS] if folders else [MANAGE_FOLDERS]) + shown + [HELP, SETTINGS, ("Exit", EXIT)]
     return [questionary.Choice(title, value=command) for title, command in entries]
+
+
+def folder_choices(folders: bool = True) -> list:
+    """The folders menu: add a folder, delete one (only once a folder has been added) and go back."""
+    entries = [ADD_FOLDER, *([DELETE_FOLDER] if folders else []), ("Back", BACK)]
+    return [questionary.Choice(title, value=command) for title, command in entries]
+
+
+def ask(question: str, entries: list):
+    """The value of the entry picked; Ctrl+C ends the program."""
+    # The blank separator is skipped by the arrow keys; it only leaves a gap between the question and the entries.
+    choice = questionary.select(question, choices=[questionary.Separator(" ")] + entries, qmark="▌", pointer="»", instruction=" ", style=STYLE).ask()
+    if choice is None:  # Ctrl+C; questionary already said so
+        sys.exit(1)
+    return choice
+
+
+def open_after_indexing() -> None:
+    """Open the main menu once pictures are indexed or a search has ended, so the user can go on from there. Only with a terminal to answer in: a script just ends."""
+    if sys.stdin.isatty() and sys.stdout.isatty():
+        questionary.print("")  # the banner is not printed again here, so this blank line keeps the menu from touching what the scan printed
+        main()
 
 
 def main() -> None:
     make_output_safe()
-    show_header()
-    # The blank separator is skipped by the arrow keys; it only leaves a gap between the question and the entries.
-    choice = questionary.select("What would you like to do?", choices=[questionary.Separator(" ")] + choices(failed_count(), remembered_count(), has_folders(), has_indexed_images()), qmark="▌",
-                                pointer="»", instruction=" ", style=STYLE).ask()
-    if choice is None:  # Ctrl+C; questionary already said so
-        sys.exit(1)
-    if choice == EXIT:
-        return
-    command = choice.split()
-    process = subprocess.Popen([sys.executable, "-m", "imagent", *command])
     while True:
-        try:
-            code = process.wait()
-        except KeyboardInterrupt:
-            continue  # the command got the same Ctrl+C and is ending by itself: wait for it, do not cut it short
-        console.gap_shown = True  # the command left the blank line when it ended
-        sys.exit(code)
-
+        while True:
+            choice = ask("What would you like to do?", choices(failed_count(), has_folders(), has_indexed_images()))
+            if choice != MANAGE_FOLDERS[1]:
+                break
+            questionary.print("")  # keeps the folders menu from touching the main-menu answer line left on the screen
+            choice = ask("Manage folders", folder_choices(has_folders()))
+            if choice != BACK:
+                break
+            questionary.print("")  # and this keeps the main menu from touching the "Manage folders Back" line
+        if choice == EXIT:
+            return
+        command = choice.split()
+        process = subprocess.Popen([sys.executable, "-m", "imagent", *command], env={**os.environ, FROM_MENU_ENV: "1"})
+        while True:
+            try:
+                code = process.wait()
+                break
+            except KeyboardInterrupt:
+                continue  # the command got the same Ctrl+C and is ending by itself: wait for it, do not cut it short
+        if code != BACK_EXIT_CODE:
+            break
+    console.gap_shown = True  # the command left the blank line when it ended
+    sys.exit(code)

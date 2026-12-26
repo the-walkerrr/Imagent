@@ -30,28 +30,69 @@ class InstallRecordTests(IsolatedHome):
             setup._pull_models(client, ["had-before", "new-one:1b"])
         self.assertEqual(config.load_install_record(), {"ollama_models": ["new-one:1b"]})
 
-    def test_setup_uses_the_ollama_that_is_there_and_installs_nothing(self):
-        for version in ((0, 9, 0), None):  # None: an Ollama that cannot say its version is trusted
-            with mock.patch.object(setup, "say"), mock.patch.object(setup, "install_ollama") as install, \
-                    mock.patch.object(setup.shutil, "which", return_value="/usr/bin/ollama"), \
-                    mock.patch.object(setup, "_ollama_command_version", return_value=version):
-                setup.ensure_ollama_installed()
-            install.assert_not_called()
-        self.assertEqual(config.installed_tools(), [])
-
-    def test_an_ollama_older_than_imagent_needs_is_left_alone_and_imagent_installs_its_own(self):
-        with mock.patch.object(setup, "say") as say, mock.patch.object(setup, "install_ollama") as install, \
-                mock.patch.object(setup.shutil, "which", return_value="/usr/bin/ollama"), \
-                mock.patch.object(setup, "_ollama_command_version", return_value=(0, 4, 0)):
-            setup.ensure_ollama_installed()
-        install.assert_called_once_with()
-        self.assertIn("leaves yours as it is", say.call_args.args[0])
-
-    def test_no_ollama_at_all_installs_imagents_own(self):
+    def ensure(self, which="/usr/bin/ollama", answers=None, locked=False, private=None):
+        """Run ensure_ollama_installed with ``which`` as the program on PATH, ``answers`` as the version a running server gives, and
+        ``private`` as Imagent's own program (None: it has none). Returns the stand-in for install_ollama."""
         with mock.patch.object(setup, "say"), mock.patch.object(setup, "install_ollama") as install, \
-                mock.patch.object(setup.shutil, "which", return_value=None):
-            setup.ensure_ollama_installed()
+                mock.patch.object(setup.shutil, "which", return_value=which), \
+                mock.patch.object(config, "private_ollama_binary", return_value=private), \
+                mock.patch("imagent.vlm.client.server_version", return_value=answers):
+            setup.ensure_ollama_installed(locked=locked)
+        return install
+
+    def test_setup_uses_the_ollama_that_is_there_and_installs_nothing(self):
+        install = self.ensure()
+        install.assert_not_called()
+        self.assertEqual(config.installed_tools(), [])
+        self.assertEqual(config.load_config(), {"ollama_runtime": "system"})
+
+    def test_an_ollama_that_is_running_but_not_on_path_is_the_users_too(self):
+        install = self.ensure(which=None, answers=(0, 40, 0))  # the Ollama app answers, its program is not on PATH
+        install.assert_not_called()
+        self.assertEqual(config.ollama_runtime(), "system")
+
+    def test_no_ollama_at_all_installs_imagents_own_and_uses_it_at_its_own_address(self):
+        install = self.ensure(which=None)
         install.assert_called_once_with()
+        self.assertEqual(config.load_config(), {"ollama_runtime": "private", "ollama_host": config.PRIVATE_OLLAMA_HOST})
+
+    def choose_for(self, models, requires, version, which="/usr/bin/ollama", runtime=None):
+        if runtime:
+            config.save_config({"ollama_runtime": runtime})
+        with mock.patch.object(setup, "say"), mock.patch.object(setup, "install_ollama") as install, \
+                mock.patch.object(setup.shutil, "which", return_value=which), \
+                mock.patch.object(config, "private_ollama_binary", return_value=None), \
+                mock.patch.object(setup, "fetch_model_requires", side_effect=lambda name: requires.get(name)), \
+                mock.patch("imagent.vlm.client.server_version", return_value=version):
+            setup.ensure_ollama_installed(models=models)
+        return install
+
+    def test_a_system_ollama_older_than_a_model_asks_is_passed_over_for_imagents_own(self):
+        install = self.choose_for(("v:1b", "e:1b", "t:1b"), {"v:1b": (0, 32, 12)}, (0, 30, 0))
+        install.assert_called_once_with()
+        self.assertEqual(config.load_config(), {"ollama_runtime": "private", "ollama_host": config.PRIVATE_OLLAMA_HOST})
+
+    def test_a_system_ollama_that_is_new_enough_for_every_model_is_used(self):
+        install = self.choose_for(("v:1b", "e:1b", "t:1b"), {"v:1b": (0, 30, 0)}, (0, 30, 0))
+        install.assert_not_called()
+        self.assertEqual(config.ollama_runtime(), "system")
+
+    def test_the_version_of_the_program_is_used_when_no_server_is_running(self):
+        with mock.patch.object(setup, "_ollama_command_version", return_value=(0, 30, 0)):
+            install = self.choose_for(("v:1b",), {"v:1b": (0, 32, 12)}, None)
+        install.assert_called_once_with()
+
+    def test_a_version_that_cannot_be_told_or_a_model_no_copy_of_imagents_could_run_keeps_the_system_ollama(self):
+        with mock.patch.object(setup, "_ollama_command_version", return_value=None):
+            self.choose_for(("v:1b",), {"v:1b": (9, 0, 0)}, None).assert_not_called()
+        config.save_config({})
+        self.choose_for(("v:1b",), {"v:1b": (9, 0, 0)}, (0, 30, 0)).assert_not_called()  # newer than Imagent's newest: the model is the problem
+        self.assertEqual(config.ollama_runtime(), "system")
+
+    def test_a_system_ollama_chosen_earlier_in_this_setup_is_kept_when_the_models_change(self):
+        install = self.choose_for(("v:1b",), {"v:1b": (0, 32, 12)}, (0, 30, 0), runtime="system")
+        install.assert_not_called()  # what was downloaded into it is taken off by download_and_verify if it proves too old
+        self.assertEqual(config.ollama_runtime(), "system")
 
     def test_imagents_own_copy_is_used_again_without_installing_or_looking_at_the_system(self):
         with mock.patch.object(setup, "say"), mock.patch.object(setup, "install_ollama") as install, \
@@ -60,6 +101,26 @@ class InstallRecordTests(IsolatedHome):
             setup.ensure_ollama_installed()
         install.assert_not_called()
         which.assert_not_called()
+        self.assertEqual(config.load_config(), {})  # an earlier Imagent chose it; nothing is written for that
+
+    def test_a_chosen_private_ollama_that_is_gone_is_installed_again_and_a_chosen_system_one_is_not_replaced_once_setup_is_done(self):
+        config.save_config({"ollama_runtime": "private", "ollama_host": config.PRIVATE_OLLAMA_HOST})
+        self.ensure(which="/usr/bin/ollama").assert_called_once_with()
+        config.save_config({"ollama_runtime": "system"})
+        install = self.ensure(which=None, locked=True)  # its models are in the user's Ollama: another one would not have them
+        install.assert_not_called()
+        self.assertEqual(config.ollama_runtime(), "system")
+
+    def test_an_unfinished_setup_whose_system_ollama_is_gone_moves_to_imagents_own(self):
+        config.save_config({"ollama_runtime": "system", "pending_models": {"vlm": "v:1b", "embedding": "", "text": ""}})
+        self.ensure(which=None).assert_called_once_with()
+        self.assertEqual(config.ollama_runtime(), "private")
+        self.assertEqual(config.load_config()["pending_models"]["vlm"], "v:1b")  # what was typed is kept
+
+    def test_saving_the_address_keeps_which_ollama_it_is_and_drops_the_names_kept_while_setup_was_unfinished(self):
+        config.save_config({"ollama_runtime": "private", "pending_models": {"vlm": "v:1b", "embedding": "", "text": ""}})
+        setup._save_host(config.PRIVATE_OLLAMA_HOST)
+        self.assertEqual(config.load_config(), {"ollama_host": config.PRIVATE_OLLAMA_HOST, "ollama_runtime": "private"})
 
     def test_a_missing_or_damaged_record_reads_as_empty(self):
         self.assertEqual(config.load_install_record(), {})
@@ -261,7 +322,7 @@ class MainTests(IsolatedHome):
             code, out = self.run_main(["yes", "0", CODE])
         self.assertEqual(code, 0)
         self.assertFalse(data.exists())
-        self.assertIn("pipx uninstall imagent-cli", out)
+        self.assertIn("uv tool uninstall imagent-cli", out)
 
     def main_with_a_tool(self, answers, installed=True):
         """Run main() with Imagent's data and, when ``installed``, its own Ollama (with a file in it, like the real one has)."""
@@ -278,21 +339,13 @@ class MainTests(IsolatedHome):
                 mock.patch.object(uninstall, "make_final_code", return_value=CODE):
             return self.run_main(answers)
 
-    def test_each_tool_is_described_and_asked_about_after_the_data_is_gone(self):
-        code, out = self.main_with_a_tool(["yes", "0", CODE, "y"])
+    def test_the_tool_setup_installed_is_removed_after_the_data_without_asking(self):
+        code, out = self.main_with_a_tool(["yes", "0", CODE])
         self.assertEqual(code, 0)
-        self.assertIn("Ollama 0.40.17: Runs the AI models.", out)
-        self.assertEqual(len(self.questions), 4)  # three confirmations, then the question about Ollama
-        self.assertIn("Remove Ollama too? [y/N]", self.questions[-1])
-        self.assertLess(out.index("Deleted the data folder"), out.index("Ollama 0.40.17"))
-        self.assertIn("Removed Ollama", out)
+        self.assertEqual(len(self.questions), 3)  # the three confirmations, and nothing about Ollama
+        self.assertIn("Also removed", out)  # the plan said so before the confirmations
+        self.assertLess(out.index("Deleted the data folder"), out.index("Removed Ollama"))
         self.assertFalse(self.tools.exists())  # the folder and the then-empty tools folder
-
-    def test_the_default_answer_keeps_the_tool_and_says_where_it_is(self):
-        code, out = self.main_with_a_tool(["yes", "0", CODE, ""])
-        self.assertEqual(code, 0)
-        self.assertTrue((self.tools / "ollama" / "program" / "ollama").exists())
-        self.assertIn(f"Ollama was kept. To remove it later, delete the folder {self.tools / 'ollama'}", out)
 
     def test_declining_the_confirmations_never_gets_as_far_as_the_tools(self):
         code, out = self.main_with_a_tool(["no"])
@@ -305,11 +358,12 @@ class MainTests(IsolatedHome):
         self.assertEqual(code, 0)
         self.assertEqual(len(self.questions), 3)
 
-    def test_a_kept_tool_is_offered_again_by_a_later_uninstall_even_with_no_data_left(self):
+    def test_a_tool_left_by_an_earlier_uninstall_is_removed_without_asking_even_with_no_data_left(self):
         (self.tools / "ollama").mkdir(parents=True)
         config.save_tool_info(self.tools / "ollama", "Ollama", "Runs the AI models.", "0.40.17")
-        code, out = self.run_main_with_nothing_else(["y"])
+        code, out = self.run_main_with_nothing_else([])
         self.assertEqual(code, 0)
+        self.assertEqual(self.questions, [])
         self.assertIn("already removed", out)
         self.assertIn("Removed Ollama", out)
         self.assertFalse(self.tools.exists())
@@ -323,8 +377,8 @@ class MainTests(IsolatedHome):
         elsewhere.mkdir()
         (elsewhere / "keep.txt").write_text("mine")
         tool = {"name": "Ollama", "description": "", "version": "", "path": elsewhere}
-        with mock.patch("builtins.input", return_value="y"), contextlib.redirect_stdout(io.StringIO()):
-            problems = uninstall.offer_tool_removal([tool])
+        with contextlib.redirect_stdout(io.StringIO()):
+            problems = uninstall.remove_tools([tool])
         self.assertTrue((elsewhere / "keep.txt").exists())
         self.assertEqual(len(problems), 1)
 
@@ -335,7 +389,7 @@ class MainTests(IsolatedHome):
             with mock.patch.object(sys, "stdin", stdin), contextlib.redirect_stdout(io.StringIO()) as out:
                 uninstall.main()
         self.assertIn("Nothing to uninstall", out.getvalue())
-        self.assertIn("pipx uninstall imagent-cli", out.getvalue())
+        self.assertIn("uv tool uninstall imagent-cli", out.getvalue())
 
 
 if __name__ == "__main__":
