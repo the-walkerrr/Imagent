@@ -55,7 +55,7 @@ imagent                             # open a menu (arrow keys and Enter) with th
 
 `imagent settings` (also in the menu) changes these, each picked from a list; they are kept in the index database:
 
-- **Deleted pictures Imagent remembers:** none, 100, 500 (the default), 1000, 2000 or 5000. Choosing fewer than are remembered now forgets the oldest ones, after asking.
+- **Deleted pictures Imagent remembers:** none, 100, 500 (the default), 1000 or 2000. Choosing fewer than are remembered now forgets the oldest ones, after asking.
 - **Search results show:** the one-line summary (the default) or the whole description. `imagent search --full` and `--short` change it for one search.
 
 The models and what setup measured about your computer are not settings: they are locked at setup (see below). Uninstall is in the settings menu too.
@@ -106,7 +106,7 @@ imagent uninstall      # (or Uninstall in `imagent settings`) deletes the index,
 uv tool uninstall imagent-cli  # removes the program itself (if installed with pip: pip uninstall imagent-cli)
 ```
 
-Your pictures, an Ollama you installed yourself and any model you had before Imagent are never touched. Only the models Imagent itself downloaded are removed, from whichever Ollama holds them. Imagent's own Ollama is removed only if you answer yes (the default is to keep it); you can delete its folder yourself at any time.
+Your pictures, an Ollama you installed yourself and any model you had before Imagent are never touched. Only the models Imagent itself downloaded are removed, from whichever Ollama holds them. Imagent's own Ollama, if setup installed one, is removed after the same three confirmations, without a separate question.
 
 ## Troubleshooting
 

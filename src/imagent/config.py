@@ -28,7 +28,7 @@ IMAGENT_HOME: Path = _data_dir()
 DB_PATH: Path = IMAGENT_HOME / "imagent.db"
 CONFIG_PATH: Path = IMAGENT_HOME / "config.json"
 # Programs that setup installs for Imagent (Ollama, when the computer has none or its Ollama is too old for the models) live here, beside the data folder and not in it:
-# uninstall deletes the data folder first and then asks whether to keep each program.
+# uninstall deletes the data folder first and then removes each program, without asking again.
 TOOLS_DIR: Path = IMAGENT_HOME.with_name(IMAGENT_HOME.name + "-tools")
 
 
