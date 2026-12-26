@@ -496,6 +496,15 @@ class MenuTests(IsolatedHome):
             menu.open_after_indexing()
         self.assertEqual(calls, [("print", ("",)), "menu"])
 
+    def test_back_in_a_command_shows_the_main_menu_again(self):
+        with mock.patch.object(menu.questionary, "select") as select, mock.patch.object(menu, "failed_count", return_value=0), \
+                mock.patch.object(menu.subprocess, "Popen") as popen:
+            select.return_value.ask.side_effect = [menu.SETTINGS[1], menu.EXIT]
+            popen.return_value.wait.return_value = menu.BACK_EXIT_CODE
+            menu.main()
+        self.assertEqual(popen.call_count, 1)
+        self.assertEqual(select.call_count, 2)
+
     def test_exit_closes_the_menu_without_running_anything(self):
         with mock.patch.object(menu.questionary, "select") as select, mock.patch.object(menu, "failed_count", return_value=0), \
                 mock.patch.object(menu.subprocess, "Popen") as popen:

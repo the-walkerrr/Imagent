@@ -41,6 +41,7 @@ SCAN = ("Scan folders and index images", "scan")
 DELETE_FOLDER = ("Delete a folder", "delete")
 MANAGE_FOLDERS = ("Manage folders", "folders")  # not a command: it opens the folders menu
 BACK = "back"
+BACK_EXIT_CODE = 3  # what a command the menu started ends with when Back was picked in it: show the main menu again
 FAILED_COMMAND = "failed"
 SETTINGS = ("Settings", "settings")
 HELP = ("Help: what each command does", "help")
@@ -164,22 +165,26 @@ def open_after_indexing() -> None:
 def main() -> None:
     make_output_safe()
     while True:
-        choice = ask("What would you like to do?", choices(failed_count(), has_folders(), has_indexed_images()))
-        if choice != MANAGE_FOLDERS[1]:
+        while True:
+            choice = ask("What would you like to do?", choices(failed_count(), has_folders(), has_indexed_images()))
+            if choice != MANAGE_FOLDERS[1]:
+                break
+            questionary.print("")  # keeps the folders menu from touching the main-menu answer line left on the screen
+            choice = ask("Manage folders", folder_choices(has_folders()))
+            if choice != BACK:
+                break
+            questionary.print("")  # and this keeps the main menu from touching the "Manage folders Back" line
+        if choice == EXIT:
+            return
+        command = choice.split()
+        process = subprocess.Popen([sys.executable, "-m", "imagent", *command], env={**os.environ, FROM_MENU_ENV: "1"})
+        while True:
+            try:
+                code = process.wait()
+                break
+            except KeyboardInterrupt:
+                continue  # the command got the same Ctrl+C and is ending by itself: wait for it, do not cut it short
+        if code != BACK_EXIT_CODE:
             break
-        questionary.print("")  # keeps the folders menu from touching the main-menu answer line left on the screen
-        choice = ask("Manage folders", folder_choices(has_folders()))
-        if choice != BACK:
-            break
-    if choice == EXIT:
-        return
-    command = choice.split()
-    process = subprocess.Popen([sys.executable, "-m", "imagent", *command], env={**os.environ, FROM_MENU_ENV: "1"})
-    while True:
-        try:
-            code = process.wait()
-        except KeyboardInterrupt:
-            continue  # the command got the same Ctrl+C and is ending by itself: wait for it, do not cut it short
-        console.gap_shown = True  # the command left the blank line when it ended
-        sys.exit(code)
-
+    console.gap_shown = True  # the command left the blank line when it ended
+    sys.exit(code)

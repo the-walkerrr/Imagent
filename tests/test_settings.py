@@ -45,11 +45,11 @@ class PreferenceStorageTests(IsolatedHome):
 class ChoicesTests(unittest.TestCase):
     VALUES = {settings.KEEP_DELETED: 500, settings.SEARCH_DETAIL: "short", "remembered": 3}
 
-    def test_the_menu_lists_the_settings_then_forget_when_something_is_remembered_then_exit_then_uninstall(self):
+    def test_the_menu_lists_the_settings_then_forget_when_something_is_remembered_then_uninstall(self):
         values = [choice.value for choice in settings.choices(self.VALUES)]
-        self.assertEqual(values, [settings.SEARCH_DETAIL, settings.KEEP_DELETED, settings.FORGET, settings.EXIT, settings.UNINSTALL])
+        self.assertEqual(values, [settings.SEARCH_DETAIL, settings.KEEP_DELETED, settings.FORGET, settings.UNINSTALL])
         values = [choice.value for choice in settings.choices({**self.VALUES, "remembered": 0})]
-        self.assertEqual(values, [settings.SEARCH_DETAIL, settings.KEEP_DELETED, settings.EXIT, settings.UNINSTALL])
+        self.assertEqual(values, [settings.SEARCH_DETAIL, settings.KEEP_DELETED, settings.UNINSTALL])
 
     def test_each_entry_shows_the_value_now_in_place(self):
         titles = [choice.title for choice in settings.choices({**self.VALUES, settings.SEARCH_DETAIL: "full"})]
@@ -61,7 +61,12 @@ class ChoicesTests(unittest.TestCase):
         self.assertIn(f"{'Remembered deleted pictures':<{settings.LABEL_WIDTH}}not chosen yet", titles)
 
     def test_with_an_unreadable_database_uninstall_is_still_offered(self):
-        self.assertEqual([choice.value for choice in settings.choices(None)], [settings.EXIT, settings.UNINSTALL])
+        self.assertEqual([choice.value for choice in settings.choices(None)], [settings.UNINSTALL])
+
+    def test_back_is_offered_only_when_the_main_menu_opened_settings(self):
+        self.assertNotIn(settings.BACK, [choice.value for choice in settings.choices(self.VALUES)])
+        with mock.patch.dict("os.environ", {settings.FROM_MENU_ENV: "1"}):
+            self.assertEqual([choice.value for choice in settings.choices(None)], [settings.BACK, settings.UNINSTALL])
 
 
 class ReadSettingsTests(IsolatedHome):
@@ -83,8 +88,11 @@ class NoTerminalTests(unittest.TestCase):
         self.assertIn("interactive terminal", str(stop.exception.code))
 
 
+CTRL_C = None  # what questionary answers when Ctrl+C is pressed
+
+
 class SettingsMenuTests(IsolatedHome):
-    """The menu driven with the answers given in turn: the setting to change, the value, and so on, ending with Exit."""
+    """The menu driven with the answers given in turn: the setting to change, the value, and so on, ending with Ctrl+C."""
 
     def run_menu(self, *answers):
         self.questions = []
@@ -105,7 +113,11 @@ class SettingsMenuTests(IsolatedHome):
         with mock.patch.object(settings.questionary, "select", side_effect=prompt), \
                 mock.patch.object(settings.questionary, "print"), mock.patch.object(settings, "make_output_safe"), \
                 mock.patch.object(settings.sys, "stdin", mock.Mock(isatty=lambda: True)):
-            settings.main()
+            try:
+                settings.main()
+            except SystemExit as stop:
+                if stop.code != 1:  # 1: the Ctrl+C that ends the answers
+                    raise
 
     def stored(self):
         conn = self.connect()
@@ -114,8 +126,13 @@ class SettingsMenuTests(IsolatedHome):
         finally:
             conn.close()
 
+    def test_back_ends_with_the_code_the_main_menu_waits_for(self):
+        with self.assertRaises(SystemExit) as stop:
+            self.run_menu(settings.BACK)
+        self.assertEqual(stop.exception.code, settings.BACK_EXIT_CODE)
+
     def test_every_setting_can_be_changed_and_is_stored(self):
-        self.run_menu(settings.KEEP_DELETED, 1000, settings.SEARCH_DETAIL, "full", settings.EXIT)
+        self.run_menu(settings.KEEP_DELETED, 1000, settings.SEARCH_DETAIL, "full", CTRL_C)
         self.assertEqual(self.stored(), (1000, "full"))
 
     def test_the_value_in_place_is_the_one_the_list_starts_on(self):
@@ -124,26 +141,26 @@ class SettingsMenuTests(IsolatedHome):
             set_keep_deleted(conn, 2000)
             set_search_detail(conn, "full")
         conn.close()
-        self.run_menu(settings.KEEP_DELETED, 2000, settings.SEARCH_DETAIL, "full", settings.EXIT)
+        self.run_menu(settings.KEEP_DELETED, 2000, settings.SEARCH_DETAIL, "full", CTRL_C)
         defaults = [default for question, _, default in self.questions if question != "Settings"]
         self.assertEqual(defaults, [2000, "full"])
 
     def test_the_default_is_only_pointed_at_never_marked_selected(self):
-        self.run_menu(settings.KEEP_DELETED, 500, settings.EXIT)
+        self.run_menu(settings.KEEP_DELETED, 500, CTRL_C)
         self.assertEqual([control.selected_options for control in self.controls], [[]] * 3)
 
-    def test_exit_in_the_deleted_pictures_list_changes_nothing(self):
-        self.run_menu(settings.KEEP_DELETED, settings.EXIT, settings.EXIT)
-        self.assertEqual(self.questions[1][1][-1], settings.EXIT)
+    def test_back_in_the_deleted_pictures_list_changes_nothing(self):
+        self.run_menu(settings.KEEP_DELETED, settings.BACK, CTRL_C)
+        self.assertEqual(self.questions[1][1][-1], settings.BACK)
         self.assertEqual(self.stored()[0], None)
 
-    def test_exit_in_the_search_detail_list_changes_nothing(self):
-        self.run_menu(settings.SEARCH_DETAIL, settings.EXIT, settings.EXIT)
-        self.assertEqual(self.questions[1][1][-1], settings.EXIT)
+    def test_back_in_the_search_detail_list_changes_nothing(self):
+        self.run_menu(settings.SEARCH_DETAIL, settings.BACK, CTRL_C)
+        self.assertEqual(self.questions[1][1][-1], settings.BACK)
         self.assertEqual(self.stored()[1], None)
 
     def test_the_deleted_pictures_question_has_a_small_note_under_it(self):
-        self.run_menu(settings.KEEP_DELETED, 500, settings.EXIT)
+        self.run_menu(settings.KEEP_DELETED, 500, CTRL_C)
         self.assertEqual(self.questions[1][0], "How many deleted pictures should Imagent remember?")
         self.assertEqual(self.notes[1], ["After you delete a picture, Imagent can remember what it learned about it.",
                                          "If the picture comes back, it does not need to be analysed again.",
@@ -154,7 +171,7 @@ class SettingsMenuTests(IsolatedHome):
         with conn:
             set_keep_deleted(conn, 250)
         conn.close()
-        self.run_menu(settings.KEEP_DELETED, 250, settings.EXIT)
+        self.run_menu(settings.KEEP_DELETED, 250, CTRL_C)
         self.assertIn(250, self.questions[1][1])
 
     def test_fewer_than_are_remembered_asks_before_forgetting(self):
@@ -164,23 +181,23 @@ class SettingsMenuTests(IsolatedHome):
                              "VALUES (?, '{}', 1, x'00', ?)", [(f"h{n}", f"2026-01-0{n}") for n in range(1, 6)])
             set_keep_deleted(conn, 1000)
         conn.close()
-        self.run_menu(settings.KEEP_DELETED, 2, False, settings.EXIT)  # refused: nothing changes
+        self.run_menu(settings.KEEP_DELETED, 2, False, CTRL_C)  # refused: nothing changes
         self.assertEqual(self.stored()[0], 1000)
         conn = self.connect()
         self.assertEqual(conn.execute("SELECT COUNT(*) FROM deleted_analyses").fetchone()[0], 5)
         conn.close()
-        self.run_menu(settings.KEEP_DELETED, 0, True, settings.EXIT)
+        self.run_menu(settings.KEEP_DELETED, 0, True, CTRL_C)
         self.assertEqual(self.stored()[0], 0)
         conn = self.connect()
         self.assertEqual(conn.execute("SELECT COUNT(*) FROM deleted_analyses").fetchone()[0], 0)
         conn.close()
 
     def test_raising_the_number_asks_nothing_more(self):
-        self.run_menu(settings.KEEP_DELETED, 2000, settings.EXIT)
+        self.run_menu(settings.KEEP_DELETED, 2000, CTRL_C)
         self.assertEqual(len(self.questions), 3)  # the menu, the number, the menu again
 
-    def test_exit_changes_nothing(self):
-        self.run_menu(settings.EXIT)
+    def test_ctrl_c_changes_nothing(self):
+        self.run_menu(CTRL_C)
         self.assertEqual(self.stored(), (None, None))
 
     def test_uninstall_runs_the_uninstaller_and_ends(self):
