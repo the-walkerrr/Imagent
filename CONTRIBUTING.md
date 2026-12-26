@@ -4,33 +4,167 @@ Thank you for helping. Bug reports, fixes and ideas are all welcome.
 
 ## Set up
 
-With [uv](https://docs.astral.sh/uv/) (recommended). Install uv first if you do not have it (`uv --version` checks):
+### 1. uv (recommended)
+
+#### Install uv
+
+- macOS, Linux:
+
+  ```bash
+  curl -LsSf https://astral.sh/uv/install.sh | sh
+  ```
+
+  Windows:
+
+  ```powershell
+  powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+  ```
+
+Other ways to install uv (Homebrew, pip, WinGet) are in the [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/).
+
+#### Get the code
+
+- Open a new terminal, then run:
+
+  ```bash
+  git clone https://github.com/the-walkerrr/Imagent.git
+  ```
+
+  ```bash
+  cd Imagent
+  ```
+
+#### Create a virtual environment
+
+- Any Python from 3.11 to 3.14 works (uv downloads it if missing):
+
+  ```bash
+  uv venv --python 3.11
+  ```
+
+#### Activate it
+
+- macOS, Linux:
+
+  ```bash
+  source .venv/bin/activate
+  ```
+
+  Windows:
+
+  ```powershell
+  .venv\Scripts\activate
+  ```
+
+#### Install Imagent in editable mode
+
+- All systems:
+
+  ```bash
+  uv pip install -e ".[dev]"
+  ```
+
+### 2. pip
+
+Supported Python versions: 3.11, 3.12, 3.13, 3.14. The example uses 3.13.
+
+#### Check Python
+
+- macOS, Linux:
+
+  ```bash
+  python3.13 --version
+  ```
+
+  Windows:
+
+  ```powershell
+  py -3.13 --version
+  ```
+
+If it is not found, see [Install Python 3.13](INSTALL.md#install-python-313-if-not-found).
+
+#### Get the code
+
+- All systems:
+
+  ```bash
+  git clone https://github.com/the-walkerrr/Imagent.git
+  ```
+
+  ```bash
+  cd Imagent
+  ```
+
+#### Create a virtual environment
+
+- macOS, Linux:
+
+  ```bash
+  python3.13 -m venv .venv
+  ```
+
+  Windows:
+
+  ```powershell
+  py -3.13 -m venv .venv
+  ```
+
+> [!NOTE]
+> If this fails on Debian or Ubuntu because `ensurepip` is not available, run `sudo apt install python3.13-venv` and try again.
+
+#### Activate it
+
+- macOS, Linux:
+
+  ```bash
+  source .venv/bin/activate
+  ```
+
+  Windows:
+
+  ```powershell
+  .venv\Scripts\activate
+  ```
+
+#### Upgrade pip (editable installs need a recent one)
+
+- All systems:
+
+  ```bash
+  python -m pip install --upgrade pip
+  ```
+
+#### Install Imagent in editable mode
+
+- All systems:
+
+  ```bash
+  python -m pip install -e ".[dev]"
+  ```
+
+### After installing
+
+Turn on the Git hook that runs the tests before every commit:
 
 ```bash
-curl -LsSf https://astral.sh/uv/install.sh | sh                              # macOS / Linux
-powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"   # Windows
+git config core.hooksPath .githooks
 ```
 
-Other ways to install uv (Homebrew, pip, WinGet) are in the [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/). Then:
+### Run Imagent
+
+With the virtual environment active:
 
 ```bash
-git clone https://github.com/the-walkerrr/Imagent.git && cd Imagent
-uv venv --python 3.11                      # or any Python from 3.11 to 3.14; uv downloads it if missing
-source .venv/bin/activate                  # Windows: .venv\Scripts\activate
-uv pip install -e ".[dev]"
-git config core.hooksPath .githooks        # run the tests before every commit
+imagent
 ```
 
-Or with pip:
+Your code changes take effect the next time you run it, with no reinstall. All commands are in the [README](README.md).
 
-```bash
-git clone https://github.com/the-walkerrr/Imagent.git && cd Imagent
-python3 -m venv .venv
-source .venv/bin/activate                  # Windows: .venv\Scripts\activate
-python -m pip install --upgrade pip        # editable installs need a recent pip
-python -m pip install -e ".[dev]"
-git config core.hooksPath .githooks        # run the tests before every commit
-```
+> [!WARNING]
+> A development copy uses the same `~/.imagent` folder as a normal install. If you already use Imagent, you are working on your real index.
+
+### Python version
 
 The code needs Python 3.11 or newer (CI tests 3.11 to 3.14), so do not use syntax newer than 3.11 outside `from __future__ import annotations` type hints.
 
