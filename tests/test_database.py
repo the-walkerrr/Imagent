@@ -69,6 +69,8 @@ class MigrationTests(IsolatedHome):
         conn = sqlite3.connect(config.DB_PATH)
         conn.executescript(connection._SCHEMA_PATH.read_text(encoding="utf-8"))
         conn.executescript("""
+            DROP TABLE schedule;
+            DROP TABLE scheduled_runs;
             DROP TABLE device_settings;  -- databases of that time had not measured the computer yet
             CREATE VIRTUAL TABLE image_search_fts USING fts5(file_id UNINDEXED, search_text);
             CREATE VIRTUAL TABLE image_text_fts USING fts5(file_id UNINDEXED, partial_text, tokenize = 'trigram');
@@ -87,6 +89,16 @@ class MigrationTests(IsolatedHome):
         self.assertFalse({"image_search_fts", "image_text_fts", "trg_image_data_delete_fts"} & _tables(conn))
         self.assertEqual(conn.execute("SELECT file_path FROM image_data").fetchone()[0], "/pictures/a.jpg")
         self.assertTrue({"index_preferences", "deleted_analyses"} <= _tables(conn))
+
+    def test_an_upgraded_database_gets_the_same_schedule_tables_as_a_new_one(self):
+        def tables(conn):
+            return [tuple(row) for name in ("schedule", "scheduled_runs") for row in conn.execute(f"PRAGMA table_info({name})")] + \
+                [" ".join(row[0].split()) for row in conn.execute("SELECT sql FROM sqlite_master WHERE name IN ('schedule', 'scheduled_runs') ORDER BY name")]
+        with sqlite3.connect(":memory:") as fresh:
+            fresh.executescript(connection._SCHEMA_PATH.read_text(encoding="utf-8"))
+        self.addCleanup(fresh.close)
+        self._old_database()
+        self.assertEqual(tables(self.connect()), tables(fresh))
 
     def test_a_failing_migration_changes_nothing(self):
         self._old_database()

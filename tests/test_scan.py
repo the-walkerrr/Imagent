@@ -407,10 +407,10 @@ class UnreadablePicturesTests(ScanBase):
         with self.connect() as conn:
             park_backlog(conn, str(root / "b.png"), NO_PERMISSION, "no_permission", "on_request")
         self.assertEqual(scan.scan(root)["failed"], 1)
-        scan._requeue_readable_pictures()  # the file can be read: allowing it changed nothing in the file, so only this finds it out
+        scan.requeue_readable_pictures()  # the file can be read: allowing it changed nothing in the file, so only this finds it out
         counts = scan.scan(root)
         self.assertEqual((counts["queued_new"], counts["failed"]), (1, 0))
-        self.assertEqual(scan._pending_count(), 1)
+        self.assertEqual(scan.pending_count(), 1)
 
     def test_a_picture_that_still_cannot_be_read_stays_failed(self):
         root = self.work / "pictures"
@@ -420,10 +420,10 @@ class UnreadablePicturesTests(ScanBase):
         with self.connect() as conn:
             park_backlog(conn, str(root / "b.png"), NO_PERMISSION, "no_permission", "on_request")
         with mock.patch("builtins.open", side_effect=PermissionError):
-            scan._requeue_readable_pictures()
+            scan.requeue_readable_pictures()
         counts = scan.scan(root)
         self.assertEqual((counts["queued_new"], counts["failed"]), (0, 1))
-        self.assertEqual(scan._pending_count(), 0)
+        self.assertEqual(scan.pending_count(), 0)
 
     def test_only_pictures_set_aside_for_permissions_are_queued_again(self):
         root = self.work / "pictures"
@@ -432,7 +432,7 @@ class UnreadablePicturesTests(ScanBase):
         scan.scan(root)
         with self.connect() as conn:
             park_backlog(conn, str(root / "b.png"), "unreadable", "damaged_picture", "file_changed")
-        scan._requeue_readable_pictures()
+        scan.requeue_readable_pictures()
         self.assertEqual(scan.scan(root)["failed"], 1)
 
 
@@ -550,7 +550,7 @@ class CloudAndHiddenTests(ScanBase):
         self.make_image(root / "a.png", 1)
         out = io.StringIO()
         with self._scan_with_away(root, ["a.png"]), contextlib.redirect_stdout(out):
-            scan._scan_and_report(root)
+            scan.scan_and_report(root)
         self.assertIn("cloud storage and not downloaded", out.getvalue())
         self.assertIn("Skipped         : 1 (1 not downloaded)\n", out.getvalue())
 
@@ -1032,7 +1032,7 @@ class RescanLoopTests(ScanBase):
         import contextlib
         import io
         rescan, out = mock.Mock(), io.StringIO()
-        with mock.patch.object(scan, "run") as run, mock.patch.object(scan, "_pending_count", side_effect=pending), \
+        with mock.patch.object(scan, "run") as run, mock.patch.object(scan, "pending_count", side_effect=pending), \
                 mock.patch.object(scan, "_run_again_or_exit", side_effect=answers) as menu, \
                 mock.patch.object(scan.sys.stdin, "isatty", return_value=tty), contextlib.redirect_stdout(out):
             scan._index_until_nothing_is_pending(rescan, {7})

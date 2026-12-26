@@ -23,7 +23,7 @@ _SCHEMA_PATH = Path(__file__).parent / "schema.sql"
 _MIN_SQLITE_VERSION = (3, 24, 0)
 
 # The version of the schema in schema.sql. Raise it, and add the steps to _MIGRATIONS, with every schema change.
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 # Version 1 is the schema of databases made before versions were recorded (user_version 0 with tables).
 # _MIGRATIONS[n] holds the statements that turn version n - 1 into version n.
@@ -90,6 +90,31 @@ _MIGRATIONS: dict[int, list[str]] = {
         )""",
         "INSERT INTO index_preferences (id, keep_deleted) SELECT id, keep_deleted FROM index_preferences_old",
         "DROP TABLE index_preferences_old",
+    ],
+    # 7: scheduled indexing: when it runs, and what became of each run.
+    7: [
+        """CREATE TABLE IF NOT EXISTS schedule (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+            days TEXT NOT NULL CHECK (days != '' AND days NOT GLOB '*[^0-6]*'),
+            start_time TEXT NOT NULL,
+            stop_time TEXT NOT NULL CHECK (stop_time != start_time),
+            changed_at DATETIME NOT NULL
+        )""",
+        """CREATE TABLE IF NOT EXISTS scheduled_runs (
+            run_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            planned_at DATETIME UNIQUE,
+            started_at DATETIME,
+            ended_at DATETIME,
+            status TEXT NOT NULL CHECK (status IN ('running', 'done', 'stopped', 'skipped', 'missed', 'failed')),
+            reason TEXT NOT NULL DEFAULT '',
+            indexed INTEGER NOT NULL DEFAULT 0,
+            failed INTEGER NOT NULL DEFAULT 0,
+            waiting INTEGER NOT NULL DEFAULT 0,
+            kept INTEGER NOT NULL DEFAULT 0,
+            unreadable_folders INTEGER NOT NULL DEFAULT 0,
+            seen INTEGER NOT NULL DEFAULT 0 CHECK (seen IN (0, 1))
+        )""",
     ],
 }
 

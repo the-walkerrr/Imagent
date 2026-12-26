@@ -27,6 +27,7 @@ import textwrap
 import threading
 import time
 from collections import defaultdict, deque
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
@@ -443,12 +444,12 @@ def _index_with_lower_settings(conn, client: ollama.Client, settings: dict, row,
     return None
 
 
-def _offer_lower_settings(conn, client: ollama.Client, settings: dict, failures: list, parked_versions: dict | None) -> None:
+def _offer_lower_settings(conn, client: ollama.Client, settings: dict, failures: list, parked_versions: dict | None, ask: bool = True) -> None:
     """Tell the user which images were not indexed because of the computer (its memory or its speed, not the images) and why, and
     ask whether to try them again with lower settings. The settings are lower for these images only, and for each one by what went
     wrong with it: the usual settings stay as they are, and every other image is indexed as before.
 
-    ``failures`` holds ``(backlog row, kind of trouble, message)`` for each of them."""
+    ``failures`` holds ``(backlog row, kind of trouble, message)`` for each of them. With ``ask`` False they are only told, not asked."""
     width = max(shutil.get_terminal_size((80, 24)).columns - 1, 40)
     print(f"\n{len(failures)} image(s) were not indexed, and the trouble was the computer's, not the images':")
     for row, _, message in failures[:10]:
@@ -456,7 +457,7 @@ def _offer_lower_settings(conn, client: ollama.Client, settings: dict, failures:
         print(textwrap.fill(message, width, initial_indent="    ", subsequent_indent="    "))
     if len(failures) > 10:
         print(f"\n  … and {len(failures) - 10} more.")
-    if questionary is None or not sys.stdin.isatty():
+    if not ask or questionary is None or not sys.stdin.isatty():
         print("\nThey stay queued. To try them again with lower settings, scan again in a terminal.")
         return
     print("\nImagent can try each of them again with lower settings, chosen for what went wrong with that image: a longer wait, "
@@ -508,17 +509,41 @@ def _offer_lower_settings(conn, client: ollama.Client, settings: dict, failures:
 # Pipeline runner
 # ---------------------------------------------------------------------------
 
-def run(root_ids: set[int] | None = None) -> None:
-    """Index the backlog (only the files of the folders ``root_ids`` when given); only one indexing run can be active at a time (a second one says so and stops)."""
+@dataclass
+class Unattended:
+    """An indexing run with nobody there to answer (see commands/scheduled.py): when it must stop, and what became of it.
+
+    Passing one to ``run`` means no question is asked. The same one is passed to every round of the run, so an image that failed in
+    one round and was indexed in the next counts as indexed only."""
+    stop_at: datetime | None = None  # with its time zone; None: it runs until everything is indexed
+    indexed: set[str] = field(default_factory=set)  # the paths of the images that were indexed ...
+    failed: set[str] = field(default_factory=set)   # ... and of those that were tried and could not be
+    interrupted: bool = False  # Ctrl+C
+    problem: str = ""  # why indexing stopped before the end, when something went wrong
+
+    def time_is_up(self) -> bool:
+        return self.stop_at is not None and datetime.now(timezone.utc) >= self.stop_at
+
+    def record(self, path: str, indexed: bool) -> None:
+        (self.indexed if indexed else self.failed).add(path)
+        (self.failed if indexed else self.indexed).discard(path)
+
+
+def run(root_ids: set[int] | None = None, unattended: Unattended | None = None) -> None:
+    """Index the backlog (only the files of the folders ``root_ids`` when given); only one indexing run can be active at a time (a second one says so and stops).
+
+    With ``unattended`` nothing is asked, the run ends at its stop time, and ``AlreadyRunning`` is raised for the caller to record."""
     make_output_safe()
     try:
         with single_instance("indexing", "Indexing"):
-            _index_backlog(root_ids)
+            _index_backlog(root_ids, unattended)
     except AlreadyRunning as exc:
+        if unattended is not None:
+            raise
         sys.exit(f"{exc}")
 
 
-def _index_backlog(root_ids: set[int] | None = None) -> None:
+def _index_backlog(root_ids: set[int] | None = None, unattended: Unattended | None = None) -> None:
     """Initialise the database, pull pending files from the backlog (only those of the folders ``root_ids`` when given), and index them.
 
     Progress is printed for each image.  Failures are logged to ``error_logs``
@@ -526,7 +551,7 @@ def _index_backlog(root_ids: set[int] | None = None) -> None:
     next run; every other outcome (indexed/updated/skipped) removes the row from the
     backlog.  The run stops early if Ollama keeps failing, if the database cannot be
     written (disk full, for example; the files stay queued, none of their attempts used),
-    or on Ctrl+C.
+    or on Ctrl+C. An ``unattended`` run also stops, between two images, once its stop time has come.
     """
     db_path = str(config.DB_PATH)
     conn = init_db(db_path)
@@ -591,6 +616,9 @@ def _index_backlog(root_ids: set[int] | None = None) -> None:
 
     try:
         for i, row in enumerate(backlog_rows, start=1):
+            if unattended is not None and unattended.time_is_up():
+                print(f"The stop time has come, so indexing ends here. {total - i + 1} file(s) stay queued.")
+                break
             image_path = Path(row["file_path"])
             progress.start(i, image_path)
 
@@ -602,6 +630,8 @@ def _index_backlog(root_ids: set[int] | None = None) -> None:
                     with conn:
                         delete_backlog(conn, row["file_path"])
                     progress.done(result, short_description)
+                    if unattended is not None and result != "skipped":
+                        unattended.record(row["file_path"], indexed=True)
                     in_a_row = 0
                     io_failures.clear()
                     if result != "skipped":
@@ -628,6 +658,8 @@ def _index_backlog(root_ids: set[int] | None = None) -> None:
                             record_backlog_failure(conn, row["file_path"], exc.error_id, count_attempt=False,
                                                    kind=exc.kind if exc.report else None, params=params)
                     progress.done("FAILED", message)
+                    if unattended is not None:
+                        unattended.record(row["file_path"], indexed=False)
                     io_failures.clear()
                     if exc.service:
                         in_a_row += 1
@@ -662,6 +694,8 @@ def _index_backlog(root_ids: set[int] | None = None) -> None:
                         record_backlog_failure(conn, row["file_path"], "unexpected", counts_as_attempt,
                                                params={"type": type(exc).__name__, "text": str(exc)})
                     progress.done("FAILED", f"{type(exc).__name__}: {exc}")
+                    if unattended is not None:
+                        unattended.record(row["file_path"], indexed=False)
                     if ollama_problem:
                         in_a_row += 1
                         last_service_error = f"{type(exc).__name__}: {exc}"
@@ -699,6 +733,8 @@ def _index_backlog(root_ids: set[int] | None = None) -> None:
         progress.close()
         print("  interrupted")
         can_offer = False
+        if unattended is not None:
+            unattended.interrupted = True
         stopped = "Interrupted. Finished images are saved; the rest stays queued."
     finally:
         progress.close()
@@ -708,12 +744,14 @@ def _index_backlog(root_ids: set[int] | None = None) -> None:
 
     if stopped:
         print(f"\n{stopped}")
+        if unattended is not None:
+            unattended.problem = stopped
     try:
         print_failed(conn)
     except sqlite3.Error:
         pass  # the database is what stopped the run; its message is above
     if lower_settings_offer and can_offer:
-        _offer_lower_settings(conn, client, settings, lower_settings_offer, parked_versions)
+        _offer_lower_settings(conn, client, settings, lower_settings_offer, parked_versions, ask=unattended is None)
     print()
 
     conn.close()
@@ -1154,7 +1192,7 @@ def _ask_yes_no(question: str) -> bool:
         return False
 
 
-def _scannable(saved: list[str]) -> list[Path]:
+def scannable(saved: list[str]) -> list[Path]:
     """The folders added before that can be read now; each of the others is skipped, with a warning."""
     folders = []
     for path in saved:
@@ -1166,14 +1204,15 @@ def _scannable(saved: list[str]) -> list[Path]:
     return folders
 
 
-def _scan_and_report(root: Path) -> None:
-    """Scan ``root`` and print what changed."""
+def scan_and_report(root: Path, ask: bool = True) -> dict[str, int]:
+    """Scan ``root``, print what changed and return the counts (see ``scan``). When most of its images are gone the user is asked whether to
+    remove them from the index; with ``ask`` False they are kept, as when the answer is no."""
     try:
         counts = scan(root)
     except RootOverlapError as exc:
         sys.exit(f"Error: {exc}")
 
-    if counts["delete_blocked"] and _ask_yes_no(
+    if counts["delete_blocked"] and ask and _ask_yes_no(
         f"{counts['delete_blocked']} indexed image(s) from this folder cannot be found any more, "
         "which is all or most of them (is a drive disconnected or a folder unmounted?). "
         "Remove them from the index? [y/N]: "
@@ -1206,21 +1245,22 @@ def _scan_and_report(root: Path) -> None:
               f"                    and not analysed again, which can save hours.\n"
               f"  Drive unplugged?  Reconnect it and run {config.SCAN_COMMAND}.\n"
               f"  Deleted them?     Run {config.SCAN_COMMAND} and answer y to delete their index.")
+    return counts
 
 
 def _scan_folders(roots: list[Path]) -> bool:
     """Scan each folder and print what changed in it, then offer to index what is pending.
 
     True when the pictures are indexed at the end (nothing was pending, or indexing ran); False when indexing was skipped or is running elsewhere."""
-    bold = sys.stdout.isatty() and os.environ.get("TERM") != "dumb" and "NO_COLOR" not in os.environ  # as in _scan_and_report
+    bold = sys.stdout.isatty() and os.environ.get("TERM") != "dumb" and "NO_COLOR" not in os.environ  # as in scan_and_report
     title = "List of folders added for scan:"
-    _requeue_readable_pictures()
+    requeue_readable_pictures()
     print(f"\n\033[1m{title}\033[0m" if bold else f"\n{title}")
     for root in roots:
-        _scan_and_report(root)
+        scan_and_report(root)
     print()
 
-    backlog_size = _pending_count()
+    backlog_size = pending_count()
     if backlog_size == 0:
         _say_if_all_indexed()
         return True
@@ -1238,7 +1278,7 @@ def _scan_folders(roots: list[Path]) -> bool:
     return False
 
 
-def _requeue_readable_pictures() -> None:
+def requeue_readable_pictures() -> None:
     """Queue again the pictures that were set aside because Imagent was not allowed to read them and now can be read.
 
     Allowing a file to be read does not change the file, so the scan cannot see it by itself. This runs before the scan reports, so a picture that
@@ -1261,7 +1301,7 @@ def _requeue_readable_pictures() -> None:
         conn.close()
 
 
-def _pending_count(root_ids: set[int] | None = None) -> int:
+def pending_count(root_ids: set[int] | None = None) -> int:
     """How many files wait to be indexed (only those of the folders ``root_ids`` when given)."""
     conn = init_db(str(config.DB_PATH))
     try:
@@ -1286,7 +1326,7 @@ def _say_if_all_indexed() -> None:
 
 def _rescan(roots: list[Path]) -> None:
     for root in roots:
-        _scan_and_report(root)
+        scan_and_report(root)
 
 
 def _run_again_or_exit() -> bool:
@@ -1327,7 +1367,7 @@ def _index_until_nothing_is_pending(rescan, root_ids: set[int] | None = None) ->
     while True:
         print("\nScanning again to find what changed while indexing…")
         rescan()
-        pending = _pending_count(root_ids)
+        pending = pending_count(root_ids)
         if pending == 0:
             _say_if_all_indexed()
             return
@@ -1382,7 +1422,7 @@ def scan_everything() -> bool:
         print("No folders have been added yet, so there is nothing to scan. Add one now and it is scanned and indexed.")
         add()  # its own menu follows, which opens the main menu after indexing
         return False
-    roots = _scannable(saved)
+    roots = scannable(saved)
     if not roots:
         sys.exit("Error: none of the folders added before can be read.")
     return _scan_folders(roots)
@@ -1407,7 +1447,7 @@ def add_folder(folder: str | None = None) -> Path:
 
 def scan_and_index(root: Path) -> bool:
     """Scan the added folder ``root``, print what changed in it, then index the pictures it has pending; True when that is done (it ends the program instead if indexing cannot run)."""
-    _scan_and_report(root)
+    scan_and_report(root)
     print()
     conn = init_db(str(config.DB_PATH))
     try:
@@ -1415,7 +1455,7 @@ def scan_and_index(root: Path) -> bool:
             root_id = get_or_add_root(conn, str(root))
     finally:
         conn.close()
-    _index_until_nothing_is_pending(lambda: _scan_and_report(root), {root_id})
+    _index_until_nothing_is_pending(lambda: scan_and_report(root), {root_id})
     return True
 
 

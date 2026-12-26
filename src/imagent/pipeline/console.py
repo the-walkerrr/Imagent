@@ -43,7 +43,7 @@ def file_link(text: str, path: str | Path, stream=None) -> str:
     return f"\033]8;;{uri}\033\\{text}\033]8;;\033\\"
 
 
-def _save_traceback() -> str | None:
+def save_traceback() -> str | None:
     """Keep the traceback of an unforeseen error in a file the user can attach to a report; None if it cannot be written."""
     path = config.IMAGENT_HOME / "last_error.log"
     try:
@@ -96,6 +96,19 @@ def run_cli(main: Callable[[], None], cancelled: str = "Cancelled.") -> None:
 _TERMINAL_ERRORS = (errno.EIO, errno.ENOTTY, errno.EBADF, errno.EINVAL)  # what reading a closed or missing terminal fails with
 
 
+def window_was_closed(exc: BaseException, had_terminal: bool) -> bool:
+    """True if ``exc`` only came up because the window was closed: printing to it failed, while the signal for that was ending the program
+    or just before it arrived. ``had_terminal`` says whether the output was a terminal when the work began."""
+    if not isinstance(exc, OSError) or exc.errno not in _TERMINAL_ERRORS:
+        return False
+    earlier = exc.__context__
+    while earlier is not None:
+        if isinstance(earlier, SystemExit):
+            return True
+        earlier = earlier.__context__
+    return had_terminal and exc.filename is None and not sys.stdout.isatty()
+
+
 def _terminal_is_there() -> bool:
     try:
         return os.isatty(sys.stdin.fileno())
@@ -105,7 +118,7 @@ def _terminal_is_there() -> bool:
 
 def _exit_unexpected(exc: BaseException) -> None:
     """End with the plain message for an error nobody foresaw; its traceback is saved to a file."""
-    saved = _save_traceback()
+    saved = save_traceback()
     where = "Details were saved to last_error.log in Imagent's data folder." if saved else "The details could not be saved."
     sys.exit(f"Something unexpected went wrong ({type(exc).__name__}: {exc}). {where} "
              "Running it again may work; if it keeps happening, please report it with that file.")

@@ -1,6 +1,6 @@
 """
 imagent/db/operations.py — Low-level SQL helpers for model_settings, scan_roots, image_data, backlog,
-text_embeddings, error_logs and failure_history.
+text_embeddings, error_logs, failure_history, schedule and scheduled_runs.
 
 All functions accept an open ``sqlite3.Connection`` and operate on a single row
 (or, where named so, on a list of rows).
@@ -12,9 +12,10 @@ from __future__ import annotations
 import json
 import sqlite3
 from datetime import datetime, timezone
-from typing import Iterator, NamedTuple
+from typing import Iterable, Iterator, NamedTuple
 
 from imagent import config
+from imagent.pipeline.schedule import CRASHED_REASON, FAILED, RUNNING, Outcome
 
 # The columns of image_data that say what produced a record (see db/schema.sql); a record without them has them empty.
 VERSION_COLUMNS = ("vlm_digest", "prompt_hash", "schema_hash", "search_text_version", "ocr_version", "ollama_version", "app_version")
@@ -22,6 +23,8 @@ VERSION_COLUMNS = ("vlm_digest", "prompt_hash", "schema_hash", "search_text_vers
 # Rows deleted per statement. SQLite limits the number of ``?`` in one statement
 # (999 before version 3.32), so long lists are processed in chunks below that.
 _CHUNK = 500
+
+_RUNS_KEPT = 100  # scheduled runs in the history; older ones are deleted
 
 _BEFORE_EVERY_ID = -2 ** 63  # SQLite's smallest integer: batches are read by file_id, from the first one
 
@@ -681,3 +684,64 @@ def get_image_summary(conn: sqlite3.Connection, file_id: int) -> dict | None:
         (file_id,),
     ).fetchone()
     return dict(row) if row else None
+
+
+# ---------------------------------------------------------------------------
+# schedule, scheduled_runs
+# ---------------------------------------------------------------------------
+
+def get_schedule(conn: sqlite3.Connection) -> dict | None:
+    """The schedule as stored (see ``pipeline.schedule.Schedule.from_row``), or None when the user never set one."""
+    row = conn.execute("SELECT enabled, days, start_time, stop_time, changed_at FROM schedule WHERE id = 1").fetchone()
+    return dict(row) if row else None
+
+
+def set_schedule(conn: sqlite3.Connection, enabled: bool, days: Iterable[int], start_time: str, stop_time: str) -> None:
+    """Store when scheduled runs happen: ``days`` with 0 for Monday, the times as HH:MM. What was planned before now no longer counts."""
+    conn.execute(
+        "INSERT INTO schedule (id, enabled, days, start_time, stop_time, changed_at) VALUES (1, ?, ?, ?, ?, ?) "
+        "ON CONFLICT(id) DO UPDATE SET enabled = excluded.enabled, days = excluded.days, start_time = excluded.start_time, "
+        "stop_time = excluded.stop_time, changed_at = excluded.changed_at",
+        (int(enabled), "".join(str(day) for day in sorted(set(days))), start_time, stop_time, _now()))
+
+
+def add_run(conn: sqlite3.Connection, planned: datetime | None, started: datetime | None, outcome: Outcome) -> int | None:
+    """Record a scheduled run and return its id; None (and nothing changes) when the run planned for that moment is recorded already.
+
+    ``started`` is None for a run that was not done. The oldest runs beyond ``_RUNS_KEPT`` are deleted."""
+    added = conn.execute(
+        "INSERT INTO scheduled_runs (planned_at, started_at, status, reason) VALUES (?, ?, ?, ?) ON CONFLICT(planned_at) DO NOTHING",
+        (planned and planned.astimezone(timezone.utc).isoformat(), started and started.astimezone(timezone.utc).isoformat(),
+         outcome.status, outcome.reason))
+    if added.rowcount == 0:
+        return None
+    conn.execute("DELETE FROM scheduled_runs WHERE run_id <= ?", (added.lastrowid - _RUNS_KEPT,))
+    return added.lastrowid
+
+
+def finish_run(conn: sqlite3.Connection, run_id: int, outcome: Outcome, seen: bool = False) -> None:
+    """Record how a run that was started ended; ``seen`` when the user was there to see it."""
+    conn.execute(
+        "UPDATE scheduled_runs SET ended_at = ?, status = ?, reason = ?, indexed = ?, failed = ?, waiting = ?, kept = ?, "
+        "unreadable_folders = ?, seen = ? WHERE run_id = ?",
+        (_now(), outcome.status, outcome.reason, outcome.indexed, outcome.failed, outcome.waiting, outcome.kept,
+         outcome.unreadable_folders, int(seen), run_id))
+
+
+def close_crashed_runs(conn: sqlite3.Connection) -> None:
+    """Record as failed the runs that say they are going on. Only to be called when none is (its lock is free, or held by the caller)."""
+    conn.execute("UPDATE scheduled_runs SET status = ?, reason = ? WHERE status = ?", (FAILED, CRASHED_REASON, RUNNING))
+
+
+def last_planned_run(conn: sqlite3.Connection) -> str | None:
+    """The planned time of the latest planned run that is recorded."""
+    return conn.execute("SELECT MAX(planned_at) FROM scheduled_runs").fetchone()[0]
+
+
+def unseen_runs(conn: sqlite3.Connection) -> list[dict]:
+    """The runs the user was not told about yet, the latest first."""
+    return [dict(row) for row in conn.execute("SELECT * FROM scheduled_runs WHERE seen = 0 ORDER BY COALESCE(planned_at, started_at) DESC")]
+
+
+def mark_runs_seen(conn: sqlite3.Connection, run_ids: list[int]) -> None:
+    conn.executemany("UPDATE scheduled_runs SET seen = 1 WHERE run_id = ?", [(run_id,) for run_id in run_ids])

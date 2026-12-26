@@ -103,7 +103,7 @@ def _exit_on_signal(signum, frame) -> None:
     sys.exit(128 + signum)  # a normal exit, so ``atexit`` and ``finally`` blocks run and the server is stopped
 
 
-def _stop_server_when_killed() -> None:
+def end_normally_when_killed() -> None:
     """Make a closed terminal (SIGHUP) or a plain ``kill`` (SIGTERM) end the program normally instead of abruptly."""
     for name in ("SIGTERM", "SIGHUP"):  # SIGHUP does not exist on Windows
         number = getattr(signal, name, None)
@@ -127,7 +127,7 @@ def start_server(client: ollama.Client, host: str | None = None, wait_seconds: i
                                    env=config.ollama_environment(host), **background_process_options())
     except OSError:
         return None
-    _stop_server_when_killed()
+    end_normally_when_killed()
     deadline = time.monotonic() + wait_seconds
     pause = _FIRST_POLL_PAUSE
     while True:

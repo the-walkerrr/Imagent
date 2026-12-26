@@ -265,7 +265,7 @@ class CommandLineTests(unittest.TestCase):
         run_setup.assert_not_called()
 
     def test_help_explains_every_command(self):
-        commands = set(cli.build_parser()._subparsers._group_actions[0].choices)
+        commands = set(cli.build_parser()._subparsers._group_actions[0].choices) - cli.HIDDEN_COMMANDS
         self.assertEqual({name for name, _, _ in help_command.COMMANDS}, commands)
         with contextlib.redirect_stdout(io.StringIO()) as out:
             help_command.main()

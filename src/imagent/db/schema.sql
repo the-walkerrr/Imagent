@@ -452,3 +452,48 @@ CREATE TABLE IF NOT EXISTS deleted_analyses (
 
     deleted_at DATETIME NOT NULL
 );
+
+
+-- ============================================================================
+-- TABLE: schedule
+--
+-- What: When Imagent scans and indexes by itself (a single row).
+-- Why:  The computer's own scheduler starts the run; this is what Imagent checks it against (too late, stop time) and what tells it
+--       which runs never happened.
+-- When: Written in settings. No row: the user never set a schedule. Turning it off keeps the row, so the choices are there to turn on again.
+--       days holds one digit per day, 0 for Monday to 6 for Sunday; the times are HH:MM in the computer's local time, and a stop_time
+--       before the start_time is on the next day. No run was planned before changed_at.
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS schedule (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+    days TEXT NOT NULL CHECK (days != '' AND days NOT GLOB '*[^0-6]*'),
+    start_time TEXT NOT NULL,
+    stop_time TEXT NOT NULL CHECK (stop_time != start_time),
+    changed_at DATETIME NOT NULL
+);
+
+
+-- ============================================================================
+-- TABLE: scheduled_runs
+--
+-- What: One row per scheduled run, whether it happened or not: how it ended (status), why (reason) and its counts.
+-- Why:  Nobody is there when it runs, so the user is told the next time they open Imagent (seen = 0 until then).
+-- When: A row is added as 'running' when a run starts and completed when it ends; one still 'running' with no run going on crashed.
+--       A run that was not done has no started_at. planned_at is empty for a run the user asked for, and unique otherwise, so a planned run
+--       is recorded once. Only the latest rows are kept (see add_run in db/operations.py).
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS scheduled_runs (
+    run_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    planned_at DATETIME UNIQUE,
+    started_at DATETIME,
+    ended_at DATETIME,
+    status TEXT NOT NULL CHECK (status IN ('running', 'done', 'stopped', 'skipped', 'missed', 'failed')),
+    reason TEXT NOT NULL DEFAULT '',
+    indexed INTEGER NOT NULL DEFAULT 0,
+    failed INTEGER NOT NULL DEFAULT 0,
+    waiting INTEGER NOT NULL DEFAULT 0,
+    kept INTEGER NOT NULL DEFAULT 0,
+    unreadable_folders INTEGER NOT NULL DEFAULT 0,
+    seen INTEGER NOT NULL DEFAULT 0 CHECK (seen IN (0, 1))
+);

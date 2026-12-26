@@ -1,16 +1,21 @@
 """imagent/cli.py — The ``imagent`` command: read the command line and run the command it names.
 
-``imagent`` with no command opens the menu. The menu, like every command except ``setup``, ``uninstall`` and ``help``, runs setup first if it has not been done, so it only opens once Imagent is set up. Each command is a module in ``imagent/commands``; it is imported only when it is
+``imagent`` with no command opens the menu. The menu, like every command except ``setup``, ``uninstall``, ``help`` and ``scheduled-run``, runs setup first if it has not been done, so it only opens once Imagent is set up. Each command is a module in ``imagent/commands``; it is imported only when it is
 run, so ``imagent --help`` and a mistyped command answer at once, without loading the image and model libraries.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 
 from imagent import config
 from imagent.pipeline.console import leave_a_gap, make_output_safe, run_cli
+
+
+SCHEDULED_RUN = "scheduled-run"
+HIDDEN_COMMANDS = {SCHEDULED_RUN}  # started by the computer's scheduler, not typed by a user: left out of ``--help`` and ``imagent help``
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -56,6 +61,7 @@ def build_parser() -> argparse.ArgumentParser:
     setup.add_argument("--replay", action="store_true", help=argparse.SUPPRESS)  # development: see the first-time setup again without losing the models
     commands.add_parser("help", help="explain each command briefly",
                         description="Explain each command briefly, with an example of how to run it.")
+    commands.add_parser(SCHEDULED_RUN, description="Scan every folder and index what is found, without asking anything.")  # no help=: it is not listed
     commands.add_parser("uninstall", help="remove Imagent's data and models",
                         description="Delete the index, Imagent's data folder and the models it downloaded, after three confirmations.")
     return parser
@@ -136,6 +142,14 @@ def _show_header() -> None:
         menu.show_header()
 
 
+def _show_schedule_news(offer: bool) -> None:
+    """What became of the scheduled runs, under the banner: in a terminal only, and not again in a command the menu started."""
+    from imagent.commands import menu
+    if sys.stdin.isatty() and sys.stdout.isatty() and not os.environ.get(menu.FROM_MENU_ENV):
+        from imagent.commands import schedule_news
+        schedule_news.show(offer)
+
+
 def _run(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     _show_header()
@@ -145,8 +159,13 @@ def _run(argv: list[str] | None = None) -> None:
     if args.command == "add" and not args.folder and sys.stdin.isatty():
         from imagent.pipeline import folder_picker
         folder_picker.start_listing()  # the folders are listed while setup (if it runs) and the user's typing go on
+    if args.command == SCHEDULED_RUN:  # before setup is looked at: nobody is there to go through it, so the run records that it is missing
+        from imagent.commands import scheduled
+        run_cli(scheduled.main)
+        return
     if args.command not in ("setup", "uninstall", "help"):  # setup is the fix itself, uninstall must work on a broken install, and help needs nothing
         _set_up_first()
+        _show_schedule_news(offer=args.command is None)
     if args.command == "search":
         from imagent.commands import search
         run_cli(lambda: search.main(" ".join(args.query), full=args.full), cancelled="Search cancelled.")
