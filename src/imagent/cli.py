@@ -53,7 +53,7 @@ def build_parser() -> argparse.ArgumentParser:
                                              "Your pictures are never touched. You can choose to keep the analysis, so adding a folder again does not analyse its pictures again.")
     delete.add_argument("folder", nargs="*", help="the folders to remove from the scan list; put a path with spaces in quotes (without any, you choose from the folders you added)")
     commands.add_parser("settings", help="change how Imagent behaves, or uninstall it",
-                        description="Open a menu to change how many deleted pictures Imagent remembers, and whether a search shows the summary or the full description. "
+                        description="Open a menu to have Imagent scan and index by itself (on macOS), and to change how many deleted pictures it remembers, and whether a search shows the summary or the full description. "
                                     "It also holds Uninstall.")
     setup = commands.add_parser("setup", help="choose the models and prepare this computer (once)",
                         description="Check Ollama, download and lock the three models, and measure this computer. "
@@ -61,7 +61,10 @@ def build_parser() -> argparse.ArgumentParser:
     setup.add_argument("--replay", action="store_true", help=argparse.SUPPRESS)  # development: see the first-time setup again without losing the models
     commands.add_parser("help", help="explain each command briefly",
                         description="Explain each command briefly, with an example of how to run it.")
-    commands.add_parser(SCHEDULED_RUN, description="Scan every folder and index what is found, without asking anything.")  # no help=: it is not listed
+    scheduled = commands.add_parser(SCHEDULED_RUN, description="Scan every folder and index what is found, without asking anything.")  # no help=: it is not listed
+    instead = scheduled.add_mutually_exclusive_group()
+    instead.add_argument("--now", action="store_true", help="do a run now, whatever the schedule says")
+    instead.add_argument("--check-folders", action="store_true", help="only check that the folders may be read")
     commands.add_parser("uninstall", help="remove Imagent's data and models",
                         description="Delete the index, Imagent's data folder and the models it downloaded, after three confirmations.")
     return parser
@@ -160,8 +163,12 @@ def _run(argv: list[str] | None = None) -> None:
         from imagent.pipeline import folder_picker
         folder_picker.start_listing()  # the folders are listed while setup (if it runs) and the user's typing go on
     if args.command == SCHEDULED_RUN:  # before setup is looked at: nobody is there to go through it, so the run records that it is missing
-        from imagent.commands import scheduled
-        run_cli(scheduled.main)
+        if args.check_folders:
+            from imagent.commands import schedule_settings
+            run_cli(schedule_settings.write_check_result)
+        else:
+            from imagent.commands import scheduled
+            run_cli(lambda: scheduled.main(now=args.now))
         return
     if args.command not in ("setup", "uninstall", "help"):  # setup is the fix itself, uninstall must work on a broken install, and help needs nothing
         _set_up_first()

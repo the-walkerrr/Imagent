@@ -4,6 +4,7 @@ imagent/commands/uninstall.py — Take Imagent off this computer: show what will
 Run by ``imagent uninstall``. It removes:
   * the Ollama models that setup downloaded or copied (listed in install_record.json); a model you already had
     before Imagent is never removed;
+  * the job that starts scheduled indexing, if it was turned on;
   * Imagent's data folder (the index database, config.json, logs);
 and, last, each program setup installed for Imagent (its own copy of Ollama, when the computer had none or its Ollama was too old for the models): these are
 removed too, without asking. An Ollama that setup did not install is left alone, and nothing is said about it.
@@ -31,6 +32,7 @@ from urllib.parse import urlparse
 
 from imagent import config
 from imagent.pipeline.console import make_output_safe
+from imagent.os_specific import scheduler
 from imagent.os_specific.process import background_process_options
 from imagent.pipeline.locking import AlreadyRunning, single_instance
 
@@ -316,9 +318,19 @@ def _remove_tree(path: Path) -> bool:
     return not path.exists()
 
 
+def remove_job() -> list[str]:
+    """Remove the job that starts scheduled indexing, if there is one. Returns the problems."""
+    try:
+        if scheduler.remove():
+            print("  ✓ Turned off scheduled indexing")
+        return []
+    except (scheduler.SchedulerError, OSError) as exc:
+        return [f"Could not turn off scheduled indexing ({exc})."]
+
+
 def delete_everything(plan: dict, base: str | None) -> list[str]:
     """Do the deleting, one step at a time, and return the problems (empty when everything went well)."""
-    problems = []
+    problems = remove_job()  # first: it must not start in the middle of this
     removed = False
     for name, _ in plan["models"]:
         try:
@@ -374,19 +386,19 @@ def main() -> None:
     with _ollama(host) as base:
         plan = make_plan(base, stats)
         if nothing_to_remove(plan):
-            if not plan["tools"]:
+            if not plan["tools"] and not scheduler.is_installed():
                 print("\n  Nothing to uninstall: Imagent has not added anything to this computer (or it was already removed).")
                 print(f"  {REMOVE_PROGRAM}")
                 return
             print("\n  Imagent's data and models are already removed.")
-            problems = []
+            problems = remove_job()
         else:
             show_plan(stats, plan)
             if not confirm_three_times(stats):
                 sys.exit(f"\n{CANCELLED}")
             if config.IMAGENT_HOME.exists():
                 try:
-                    with single_instance("indexing", "Indexing"):  # deleting under a running index would make it fail on every image
+                    with single_instance("indexing", "Indexing"), single_instance("scheduled-run", "A scheduled run"):  # deleting under a running index would make it fail on every image
                         pass
                 except AlreadyRunning as exc:
                     sys.exit(f"\n{exc} Nothing was deleted.")

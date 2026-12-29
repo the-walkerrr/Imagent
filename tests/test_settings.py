@@ -43,7 +43,21 @@ class PreferenceStorageTests(IsolatedHome):
 
 
 class ChoicesTests(unittest.TestCase):
-    VALUES = {settings.KEEP_DELETED: 500, settings.SEARCH_DETAIL: "short", "remembered": 3}
+    VALUES = {settings.KEEP_DELETED: 500, settings.SEARCH_DETAIL: "short", settings.SCHEDULE: None, "remembered": 3}
+
+    def setUp(self):
+        self.can_schedule(False)
+
+    def can_schedule(self, can):
+        patcher = mock.patch.object(settings.scheduler, "supported", return_value=can)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_scheduled_indexing_is_offered_where_the_scheduler_can_be_used(self):
+        self.assertNotIn(settings.SCHEDULE, [choice.value for choice in settings.choices(self.VALUES)])
+        self.can_schedule(True)
+        entry, = [choice for choice in settings.choices(self.VALUES) if choice.value == settings.SCHEDULE]
+        self.assertEqual(entry.title, f"{'Scheduled indexing':<{settings.LABEL_WIDTH}}Off")
 
     def test_the_menu_lists_the_settings_then_forget_when_something_is_remembered_then_uninstall(self):
         values = [choice.value for choice in settings.choices(self.VALUES)]
@@ -72,7 +86,7 @@ class ChoicesTests(unittest.TestCase):
 class ReadSettingsTests(IsolatedHome):
     def test_the_defaults_stand_in_for_what_was_never_chosen(self):
         self.connect().close()
-        self.assertEqual(settings.read_settings(), {settings.KEEP_DELETED: None, settings.SEARCH_DETAIL: config.SEARCH_DETAIL_DEFAULT,
+        self.assertEqual(settings.read_settings(), {settings.KEEP_DELETED: None, settings.SEARCH_DETAIL: config.SEARCH_DETAIL_DEFAULT, settings.SCHEDULE: None,
                                                      "remembered": 0})
 
     def test_an_unreadable_database_gives_none(self):

@@ -34,6 +34,10 @@ class Outcome:
     kept: int = 0     # indexed images that are gone from their folder, and whose index was kept because they are most of it
     unreadable_folders: int = 0
 
+    @classmethod
+    def from_row(cls, row: dict) -> Outcome:
+        return cls(**{name: row[name] for name in ("status", "reason", "indexed", "failed", "waiting", "kept", "unreadable_folders")})
+
     def headline(self, ended: bool = True) -> str:
         """The status, with the counts when there are any to tell: not for a run that was not done, nor for one that crashed (``ended`` False),
         whose counts nobody knows."""

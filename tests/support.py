@@ -1,6 +1,8 @@
 """Shared helpers: every test runs against its own temporary Imagent folder, never the real one."""
 
+import contextlib
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,6 +13,7 @@ from PIL import Image
 
 from imagent import config
 from imagent.db.connection import init_db
+from imagent.os_specific import power, scheduler
 from imagent.image_processing.hashing import compute_hash, compute_pixel_hash
 from imagent.image_processing.metadata import extract_file_metadata, iso_utc
 
@@ -45,6 +48,15 @@ class IsolatedHome(unittest.TestCase):
                             ("CONFIG_PATH", self.home / "config.json"), ("TOOLS_DIR", self.tools),
                             ("OLLAMA_DIR", self.tools / "ollama")):
             patcher = mock.patch.object(config, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+        # Never the real scheduler, a real window or this computer's battery: whatever a test does ends here.
+        self.jobs = Path(tmp.name) / "LaunchAgents"
+        for target, name, value in ((scheduler, "_job_file", lambda: self.jobs / f"{scheduler.LABEL}.plist"),
+                                    (scheduler, "_run", mock.Mock(return_value=subprocess.CompletedProcess((), 0, "", ""))),
+                                    (power, "_pmset", mock.Mock(return_value="")), (power, "keep_awake", contextlib.nullcontext)):
+            patcher = mock.patch.object(target, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
 

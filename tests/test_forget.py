@@ -105,9 +105,9 @@ class MainTests(IsolatedHome):
 class SettingsEntryTests(IsolatedHome):
     def test_settings_offers_it_only_when_something_is_remembered(self):
         for remembered, offered in ((0, False), (4, True)):
-            values = {settings.KEEP_DELETED: 500, settings.SEARCH_DETAIL: "short", "remembered": remembered}
+            values = {settings.KEEP_DELETED: 500, settings.SEARCH_DETAIL: "short", settings.SCHEDULE: None, "remembered": remembered}
             self.assertEqual(settings.FORGET in [choice.value for choice in settings.choices(values)], offered)
-        values = {settings.KEEP_DELETED: 500, settings.SEARCH_DETAIL: "short", "remembered": 4}
+        values = {settings.KEEP_DELETED: 500, settings.SEARCH_DETAIL: "short", settings.SCHEDULE: None, "remembered": 4}
         self.assertIn(f"{'Forget remembered picture(s)':<{settings.LABEL_WIDTH}}4", [choice.title for choice in settings.choices(values)])
 
     def test_the_main_menu_no_longer_offers_it(self):

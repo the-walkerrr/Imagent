@@ -103,6 +103,16 @@ class NewsTests(IsolatedHome):
         super().setUp()
         self.conn = self.connect()
         self.now = datetime.now(UTC)
+        patcher = mock.patch.object(schedule_news.scheduler, "supported", return_value=False)  # the job itself has its own test
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_a_job_that_is_gone_is_told_every_time_while_scheduling_is_on(self):
+        for enabled, installed, told in ((True, False, True), (True, True, False), (False, False, False)):
+            self.schedule(changed_ago=timedelta(minutes=30), enabled=enabled)
+            with mock.patch.object(schedule_news.scheduler, "supported", return_value=True), \
+                    mock.patch.object(schedule_news.scheduler, "is_installed", return_value=installed):
+                self.assertEqual("no longer has its job" in self.tell(), told, (enabled, installed))
 
     def tell(self, offer=False, answer=False):
         """What ``show`` prints; ``self.asked`` and ``self.ran`` say whether it asked, and whether it started a run."""

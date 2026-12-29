@@ -160,7 +160,7 @@ class HeaderTests(IsolatedHome):
         self.assertEqual(popen.call_args.kwargs["env"][menu.FROM_MENU_ENV], "1")
 
 
-class CommandLineTests(unittest.TestCase):
+class CommandLineTests(IsolatedHome):
     def run_command(self, *argv, needs_setup=False):
         with mock.patch.object(menu, "needs_setup", return_value=needs_setup), mock.patch.object(search, "main") as run_search, mock.patch.object(scan, "main") as run_scan, mock.patch.object(scan, "add") as run_scan_add, \
                 mock.patch.object(failed, "main") as run_failed, mock.patch.object(menu, "main") as run_menu, \

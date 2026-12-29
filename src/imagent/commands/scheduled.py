@@ -25,6 +25,7 @@ from imagent import config
 from imagent.commands import menu, scan
 from imagent.db.connection import DatabaseProblem, describe_db_error, init_db
 from imagent.db.operations import add_run, close_crashed_runs, finish_run, get_schedule
+from imagent.os_specific import power
 from imagent.pipeline.console import make_output_safe, save_traceback, window_was_closed
 from imagent.pipeline.locking import AlreadyRunning, is_running, single_instance
 from imagent.pipeline.schedule import DONE, FAILED, LATEST_START, MISSED, RUNNING, SKIPPED, STOPPED, Outcome, Schedule, show_moment
@@ -36,13 +37,17 @@ TIME_IS_UP = "The stop time came before everything was indexed."
 INTERRUPTED = "It was interrupted."
 CLOSED = "It was closed before it ended."
 NOT_SET_UP = f"Imagent is not set up yet. Run: {config.SETUP_COMMAND}"
+ON_BATTERY = "The computer was running on its battery."
 SECOND_RUN = "The scheduled run before it was still going on."
 
 
-def main() -> None:
-    """Do the run that is due and say how it ended; the exit code is 1 when it failed."""
+def main(now: bool = False) -> None:
+    """Do the run that is due (or, with ``now``, one the user asked for in settings) and say how it ended; the exit code is 1 when it failed."""
     make_output_safe()
     end_normally_when_killed()  # a closed window or a shutdown is then recorded as such
+    if now:
+        run_now()
+        return
     with _nobody_there():
         outcome = run_due(datetime.now(timezone.utc))
     _say(outcome)
@@ -105,6 +110,8 @@ def run_due(now: datetime) -> Outcome:
                 if now - planned > LATEST_START:
                     return _record_without_running(planned, Outcome(
                         MISSED, f"It was planned for {show_moment(planned)} and could only start at {show_moment(now)}, which is too late."))
+                if power.on_battery():
+                    return _record_without_running(planned, Outcome(SKIPPED, ON_BATTERY))
                 return _recorded_run(planned, schedule.stop_for(planned))
         except AlreadyRunning:
             return _record_without_running(planned, Outcome(SKIPPED, SECOND_RUN))
@@ -128,7 +135,8 @@ def _recorded_run(planned: datetime | None, stop_at: datetime | None) -> Outcome
         run_id = add_run(conn, planned, datetime.now(timezone.utc), Outcome(RUNNING))
     if run_id is None:
         return Outcome(SKIPPED, "The run planned for this time was recorded before.")
-    outcome = run(stop_at)
+    with power.keep_awake():
+        outcome = run(stop_at)
     try:
         with _database() as conn:
             finish_run(conn, run_id, outcome, seen=planned is None)

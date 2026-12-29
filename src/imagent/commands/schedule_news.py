@@ -20,6 +20,7 @@ from imagent import config
 from imagent.commands.menu import STYLE
 from imagent.db.connection import DatabaseProblem, init_db
 from imagent.db.operations import add_run, close_crashed_runs, get_schedule, last_planned_run, mark_runs_seen, unseen_runs
+from imagent.os_specific import scheduler
 from imagent.pipeline.locking import is_running
 from imagent.pipeline.schedule import DONE, LATEST_START, MISSED, MISSED_REASON, RUNNING, Outcome, Schedule, show_moment
 
@@ -54,10 +55,15 @@ def _show(conn: sqlite3.Connection, offer: bool) -> bool:
     news = unseen_runs(conn)
     missed = [run for run in news if run["status"] == MISSED]
     ended = [run for run in news if run["status"] not in (MISSED, RUNNING)]
+    row = get_schedule(conn)
+    job_is_gone = bool(row and row["enabled"] and scheduler.supported() and not scheduler.is_installed())
+    if job_is_gone:  # removed by hand, or by its own script while Imagent was being reinstalled
+        questionary.print("Scheduled indexing is on, but this computer no longer has its job, so nothing will start. "
+                          "Turn it off and on again in Settings.", style="bold")
     if going_on:
         questionary.print("A scheduled run is going on now.")
     for run in ended[:SHOWN]:
-        outcome = Outcome(**{name: run[name] for name in ("status", "reason", "indexed", "failed", "waiting", "kept", "unreadable_folders")})
+        outcome = Outcome.from_row(run)
         questionary.print(f"Scheduled run of {_when(run)} {outcome.headline(ended=bool(run['ended_at']))}", style="" if outcome.status == DONE else "bold")
         if outcome.reason:
             questionary.print(f"  {outcome.reason}")
@@ -71,7 +77,7 @@ def _show(conn: sqlite3.Connection, offer: bool) -> bool:
     wanted = ask and _ask_run_now()
     with conn:
         mark_runs_seen(conn, [run["run_id"] for run in ended + (missed if ask else [])])
-    if going_on or news:
+    if going_on or news or job_is_gone:
         questionary.print("")
     return wanted
 

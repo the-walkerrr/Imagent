@@ -16,7 +16,7 @@ from pathlib import Path
 
 import questionary
 
-from imagent.commands import delete, menu, scan, search
+from imagent.commands import delete, menu, scan, schedule_settings, search
 from imagent.commands.menu import STYLE, has_indexed_images
 from imagent.os_specific.files import comparable_path
 
@@ -60,6 +60,7 @@ def _is_added(folder: Path) -> bool:
 def run(folder: Path) -> None:
     """Offer what to do next, again after each choice, until Exit; ``folder`` is the folder that was just added."""
     current: Path | None = folder
+    schedule_settings.check_new_folder()
     while True:
         if current is not None and not _is_added(current):  # deleted from this menu
             current = None
@@ -72,7 +73,10 @@ def run(folder: Path) -> None:
         if choice == EXIT:
             return
         if choice == ADD:
-            current = _attempt(scan.add_folder) or current
+            added = _attempt(scan.add_folder)
+            if added:
+                current = added
+                _attempt(schedule_settings.check_new_folder)
         elif choice in (SCAN_THIS, SCAN_ALL):
             if _attempt(lambda: scan.scan_and_index(current) if choice == SCAN_THIS else _scan_all()):
                 menu.open_after_indexing()  # runs the command picked there and ends the program, or returns on Exit

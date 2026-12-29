@@ -12,6 +12,16 @@ from tests.support import IsolatedHome
 FOLDER = Path("/pictures/trips")
 
 
+class NewFolderCheckTests(IsolatedHome):
+    def test_each_folder_added_is_checked_for_scheduled_runs(self):
+        with mock.patch.object(after_add.schedule_settings, "check_new_folder") as check, mock.patch.object(after_add.scan, "added_folders", return_value=[]), \
+                mock.patch.object(after_add.scan, "add_folder", side_effect=[FOLDER, None]), mock.patch.object(after_add.questionary, "select") as select, \
+                mock.patch("builtins.print"):
+            select.return_value.ask.side_effect = [after_add.ADD, after_add.ADD, after_add.EXIT]
+            after_add.run(FOLDER)
+        self.assertEqual(check.call_count, 2)  # the first folder and the one added here, not the one that was given up
+
+
 class MenuTests(IsolatedHome):
     def run_menu(self, answers, added=(str(FOLDER),), indexed=True, **patches):
         """Run the menu with ``answers`` chosen in turn; returns the mocks it used, keyed by name, and its output. ``added`` is what is added at the start."""

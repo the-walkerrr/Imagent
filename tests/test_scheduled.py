@@ -27,7 +27,8 @@ class CommandLineTests(unittest.TestCase):
         with mock.patch.object(menu, "needs_setup", return_value=True), mock.patch.object(setup, "main") as run_setup, \
                 mock.patch.object(scheduled, "main") as run, mock.patch.object(cli, "_show_schedule_news") as news:
             cli.main(["scheduled-run"])
-        run.assert_called_once_with()
+            cli.main(["scheduled-run", "--now"])
+        self.assertEqual([call.kwargs for call in run.call_args_list], [{"now": False}, {"now": True}])
         run_setup.assert_not_called()
         news.assert_not_called()
 
@@ -325,6 +326,31 @@ class ScheduledRunTests(IsolatedHome):
             self.assertEqual(self.due().status, "skipped")
         run.assert_not_called()
         self.assertEqual(self.rows(), [])
+
+    def test_on_battery_it_is_skipped_and_the_reason_recorded(self):
+        self.set_up_imagent(self.pictures)
+        self.plan()
+        with mock.patch.object(scheduled.power, "on_battery", return_value=True), mock.patch.object(scheduled, "run") as run:
+            self.assertEqual(self.due().status, "skipped")
+            run.assert_not_called()
+            scheduled.run_now()  # the user is there and asked for it
+            run.assert_called_once()
+        self.assertEqual(self.rows()[0]["reason"], scheduled.ON_BATTERY)
+
+    def test_the_computer_is_kept_awake_for_as_long_as_it_runs(self):
+        self.set_up_imagent(self.pictures)
+        self.plan()
+        order = []
+
+        @contextlib.contextmanager
+        def keep_awake():
+            order.append("awake")
+            yield
+            order.append("may sleep")
+        with mock.patch.object(scheduled.power, "keep_awake", keep_awake), \
+                mock.patch.object(scheduled, "run", side_effect=lambda stop: order.append("run") or Outcome("done")):
+            self.due()
+        self.assertEqual(order, ["awake", "run", "may sleep"])
 
     def test_one_planned_while_the_one_before_goes_on_is_skipped(self):
         self.set_up_imagent(self.pictures)

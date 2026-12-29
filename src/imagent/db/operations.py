@@ -743,5 +743,10 @@ def unseen_runs(conn: sqlite3.Connection) -> list[dict]:
     return [dict(row) for row in conn.execute("SELECT * FROM scheduled_runs WHERE seen = 0 ORDER BY COALESCE(planned_at, started_at) DESC")]
 
 
+def recent_runs(conn: sqlite3.Connection, limit: int) -> list[dict]:
+    """The latest runs, whether the user was told about them or not, the latest first."""
+    return [dict(row) for row in conn.execute("SELECT * FROM scheduled_runs ORDER BY COALESCE(planned_at, started_at) DESC LIMIT ?", (limit,))]
+
+
 def mark_runs_seen(conn: sqlite3.Connection, run_ids: list[int]) -> None:
     conn.executemany("UPDATE scheduled_runs SET seen = 1 WHERE run_id = ?", [(run_id,) for run_id in run_ids])
