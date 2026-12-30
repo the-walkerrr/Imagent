@@ -65,8 +65,8 @@ class FailedImagesReportTests(IsolatedHome):
         self.assertIn(menu.MANAGE_FOLDERS[1], main)
         self.assertNotIn(menu.ADD_FOLDER[1], main)
         self.assertNotIn(menu.DELETE_FOLDER[1], main)
-        self.assertEqual([choice.value for choice in menu.folder_choices(True)], [menu.ADD_FOLDER[1], menu.DELETE_FOLDER[1], menu.BACK])
-        self.assertEqual([choice.value for choice in menu.folder_choices(False)], [menu.ADD_FOLDER[1], menu.BACK])  # nothing to delete yet
+        self.assertEqual([choice.value for choice in menu.folder_choices(None)], [menu.ADD_FOLDER[1], menu.DELETE_FOLDER[1], menu.BACK])
+        self.assertEqual([choice.value for choice in menu.folder_choices([])], [menu.ADD_FOLDER[1], menu.BACK])  # nothing to delete yet
         self.assertEqual(menu.MANAGE_FOLDERS[1] in [choice.value for choice in menu.choices(0, folders=False)], True)
 
     def test_the_menu_counts_what_the_report_lists(self):

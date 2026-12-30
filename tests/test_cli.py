@@ -8,13 +8,15 @@ import sys
 import unittest
 from unittest import mock
 
+import questionary
+
 from imagent import cli, config
 from imagent.commands import delete, failed, forget, menu, scan, search, settings, setup, uninstall
 from imagent.commands import help as help_command
 from imagent.db.connection import DatabaseProblem
 from imagent.pipeline.console import run_cli
-from imagent.db.operations import set_device_settings, set_model_settings
-from tests.support import DEVICE, SETTINGS, IsolatedHome
+from imagent.db.operations import get_or_add_root, mark_root_scanned, set_device_settings, set_model_settings, upsert_backlog
+from tests.support import DEVICE, SETTINGS, IsolatedHome, add_indexed
 
 
 class RunCliTests(IsolatedHome):
@@ -466,6 +468,41 @@ class MenuTests(IsolatedHome):
     def test_manage_folders_opens_a_menu_with_add_and_delete(self):
         self.assertEqual(self._choose_in_order(menu.MANAGE_FOLDERS[1], menu.ADD_FOLDER[1]), ["add"])
         self.assertEqual(self._choose_in_order(menu.MANAGE_FOLDERS[1], menu.DELETE_FOLDER[1]), ["delete"])
+
+    def test_manage_folders_lists_the_added_folders_at_the_top_where_they_cannot_be_picked(self):
+        conn = self.connect()
+        with conn:
+            for name in ("one", "two"):
+                get_or_add_root(conn, str(self.work / name))
+        with mock.patch.object(menu.questionary, "select") as select:
+            select.return_value.ask.side_effect = [menu.MANAGE_FOLDERS[1], menu.BACK, menu.EXIT]
+            menu.main()
+        shown = select.call_args_list[1].kwargs["choices"]
+        listed = [choice for choice in shown if isinstance(choice, questionary.Separator)]
+        self.assertEqual(shown[:len(listed)], listed)  # above everything that can be picked
+        self.assertEqual(sorted(choice.title.split("   (")[0].strip() for choice in listed if str(self.work) in choice.title),
+                         [str(self.work / "one"), str(self.work / "two")])
+        self.assertEqual([choice.value for choice in shown[len(listed):]], [menu.ADD_FOLDER[1], menu.DELETE_FOLDER[1], menu.BACK])
+
+    def test_each_folder_is_listed_with_how_many_of_its_pictures_are_indexed(self):
+        conn = self.connect()
+        folder = self.work / "photos"
+        with conn:
+            root_id = get_or_add_root(conn, str(folder))
+        self.assertEqual(menu.added_folders(), [f"{folder}   (not scanned yet)"])
+        for number in range(2):
+            add_indexed(conn, root_id, self.make_image(folder / f"{number}.png", shade=number))
+        with conn:
+            upsert_backlog(conn, str(folder / "new.png"), root_id, "t")
+            upsert_backlog(conn, str(folder / "0.png"), root_id, "t")  # indexed, then changed: one picture, not two
+            mark_root_scanned(conn, root_id)
+        self.assertEqual(menu.added_folders(), [f"{folder}   (2/3 indexed)"])
+
+    def test_manage_folders_lists_nothing_when_there_are_no_folders_or_they_cannot_be_read(self):
+        for added in ([], None):
+            self.assertFalse([choice for choice in menu.folder_choices(added) if isinstance(choice, questionary.Separator)])
+        with mock.patch.object(menu, "init_db", side_effect=DatabaseProblem("damaged")):
+            self.assertIsNone(menu.added_folders())
 
     def test_back_in_manage_folders_returns_to_the_main_menu(self):
         self.assertEqual(self._choose_in_order(menu.MANAGE_FOLDERS[1], menu.BACK, menu.SCAN[1]), ["scan"])

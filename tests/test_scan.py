@@ -722,8 +722,8 @@ class ScanCommandTests(ScanBase):
         for folder in (first, second):
             self.assertNotIn(f"  {folder}", report)  # each folder is named once, as its report's heading
         self.assertEqual(report.count("Already indexed :"), 2)
-        self.assertIn(f"\n{first}\n  Already indexed : 2\n  To index        : 0", report)
-        self.assertIn(f"\n{second}\n  Already indexed : 1\n  To index        : 1", report)  # d.png
+        self.assertIn(f"\n{first} (2 images)\n  Already indexed : 2\n  To index        : 0", report)
+        self.assertIn(f"\n{second} (2 images)\n  Already indexed : 1\n  To index        : 1", report)  # d.png
 
     def test_scan_skips_a_folder_that_cannot_be_read_and_scans_the_others(self):
         first, second = self._scan_two_folders()
@@ -771,7 +771,7 @@ class ScanCommandTests(ScanBase):
         report, _, _ = self._call(scan.add, str(third))
         self.assertEqual([row["path"] for row in list_roots(self.connect())].count(str(third)), 1)
         self.assertEqual(report.count("Already indexed :"), 1)
-        self.assertIn(f"\n{third}\n  Already indexed :", report)
+        self.assertIn(f"\n{third} (1 image)\n  Already indexed :", report)
 
     def test_add_offers_to_index_the_backlog(self):
         root = (self.work / "pictures").resolve()
@@ -828,13 +828,13 @@ class ScanReportTests(ScanBase):
         report = self._report(root)
         for status in ("Indexed  :", "Failed   :", "Pending  :"):
             self.assertNotIn(status, report)
-        self.assertIn(f"\n{root}\n  Already indexed : 0\n", report)  # a state with no files is shown too
+        self.assertIn(f"\n{root} (2 images)\n  Already indexed : 0\n", report)  # a state with no files is shown too
         self.assertIn("  To index        : 2\n", report)
         self.assertIn("  Skipped         : 0\n", report)  # no reasons when nothing was skipped
-        labels = ("Already indexed", "To index", "Deleted files", "Skipped")
+        labels = ("Already indexed", "To index", "Failed", "Removed", "Skipped")
         positions = [report.index(f"  {label:<15} :") for label in labels]
         self.assertEqual(positions, sorted(positions))
-        for gone in ("Root", "Up to date", "Removed", "Not found", "Not in folder", "Unreadable", "Note:"):
+        for gone in ("Root", "Up to date", "Moved elsewhere", "Deleted files", "Not found", "Not in folder", "Unreadable", "Note:"):
             self.assertNotIn(gone, report)
 
     def test_the_folder_name_is_bold_on_a_terminal_only(self):
@@ -856,16 +856,35 @@ class ScanReportTests(ScanBase):
                 if no_color:
                     os.environ["NO_COLOR"] = "1"
                 scan.add(str(root))
-            self.assertEqual(f"\n\033[1m{root}\033[0m\n" in out.getvalue(), bold)
-        self.assertIn(f"\n{root}\n  Already indexed", self._report(root))  # not a terminal: plain
+            self.assertEqual(f"\n\033[1m{root}\033[0m (1 image)\n" in out.getvalue(), bold)
+        self.assertIn(f"\n{root} (1 image)\n  Already indexed", self._report(root))  # not a terminal: plain
 
-    def test_deleted_files_are_reported_when_there_are_some(self):
+    def test_removed_files_are_reported_when_there_are_some(self):
         root = (self.work / "pictures").resolve()  # main() stores the resolved path
         self._index(root, ["a.png", "b.png", "c.png", "d.png"])
         (root / "d.png").unlink()
         report = self._report(root)
-        self.assertIn("Deleted files   : 1\n", report)
+        self.assertIn("Removed         : 1\n", report)
         self.assertIn("Already indexed : 3\n", report)
+
+    def test_pictures_moved_to_another_added_folder_and_deleted_ones_are_one_count(self):
+        first, second = (self.work / "first").resolve(), (self.work / "second").resolve()
+        self._index(first, ["a.png", "b.png", "c.png", "d.png"])
+        self._index(second, ["e.png"])
+        (first / "c.png").rename(second / "moved.png")
+        (first / "d.png").unlink()
+        report = self._report(first)
+        self.assertIn("Already indexed : 2\n", report)
+        self.assertIn("Removed         : 2\n", report)
+        self.assertIn("Already indexed : 2\n  To index        : 0\n", self._report(second))  # its record followed it: not analysed again
+
+    def test_the_total_is_the_images_in_the_folder_now_whatever_their_state(self):
+        root = (self.work / "pictures").resolve()
+        self._index(root, ["a.png", "b.png", "c.png", "d.png"])
+        (root / "d.png").unlink()  # not there any more: not in the total
+        self.make_image(root / "new.png", 9)
+        (root / "empty.png").write_bytes(b"")
+        self.assertIn(f"\n{root} (5 images)\n  Already indexed : 3\n  To index        : 1\n", self._report(root))
 
     def test_a_renamed_and_a_moved_file_are_counted_as_already_indexed(self):
         root = (self.work / "pictures").resolve()
@@ -876,7 +895,7 @@ class ScanReportTests(ScanBase):
         report = self._report(root)
         self.assertIn("Already indexed : 3\n", report)
         self.assertIn("To index        : 0\n", report)
-        self.assertIn("Deleted files   : 0\n", report)
+        self.assertIn("Removed         : 0\n", report)
 
     def test_skipped_files_show_only_the_reasons_that_happened(self):
         root = (self.work / "pictures").resolve()
@@ -893,7 +912,7 @@ class ScanReportTests(ScanBase):
             (root / name).unlink()
         report = self._report(root)  # the user answers no to deleting them
         self.assertNotIn("Not in folder", report)  # no row: the note explains them
-        self.assertIn("Deleted files   : 0\n", report)
+        self.assertIn("Removed         : 0\n", report)
         self.assertIn("Note: 10 image(s) are no longer in this folder.", report)
         for case in ("Moved them?", "Drive unplugged?", "Deleted them?"):
             self.assertIn(case, report)
@@ -911,7 +930,7 @@ class ScanReportTests(ScanBase):
                 mock.patch.object(scan, "run"), mock.patch.object(scan.sys.stdin, "isatty", return_value=False):  # no menu to answer
             scan.add(str(root))
         report = out.getvalue()
-        self.assertIn("Deleted files   : 10\n", report)
+        self.assertIn("Removed         : 10\n", report)
         self.assertNotIn("Note:", report)
 
 

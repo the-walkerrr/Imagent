@@ -5,7 +5,7 @@ imagent/commands/menu.py — Imagent: the menu that ``imagent`` opens when it is
 It only opens once setup is complete: when it is not, ``cli.py`` runs setup first (``needs_setup``), then opens the menu.
 It runs the chosen command and ends with that command's exit code; "Exit" just closes the menu. "Show the images that could not be indexed" is only
 offered when there are some (images are retried by themselves; this only tells the user which ones could not be indexed and why).
-"Manage folders" (always offered) opens a second menu
+"Manage folders" (always offered) opens a second menu, which lists the added folders at the top (with how many of their pictures are indexed),
 with "Add a folder", "Delete a folder" (only once a folder has been added) and "Back". "Scan folders and index images" is only offered once a
 folder has been added (until then there is nothing to scan). "Search your images" is only
 offered once some image is indexed (until then there is nothing to search). "Help" (``imagent help``) and "Settings" (``imagent settings``, which also holds Uninstall) are always offered, just before "Exit", Settings last.
@@ -28,7 +28,7 @@ import questionary
 
 from imagent import config
 from imagent.db.connection import init_db
-from imagent.db.operations import count_embeddings, get_device_settings, get_exhausted_backlog, get_model_settings, list_roots
+from imagent.db.operations import count_embeddings, get_device_settings, get_exhausted_backlog, get_model_settings, list_roots, root_stats
 from imagent.pipeline import console
 from imagent.pipeline.console import make_output_safe
 
@@ -90,6 +90,27 @@ def failed_count() -> int:
         return 0
 
 
+def added_folders() -> list[str] | None:
+    """A line for each folder that was added, with how many of its pictures are indexed, the most recently scanned first; None if that
+    cannot be found out (the menu must always appear)."""
+    try:
+        conn = init_db(str(config.DB_PATH))
+        try:
+            return [f"{root['path']}   ({_progress(conn, root)})" for root in list_roots(conn)]
+        finally:
+            conn.close()
+    except Exception:
+        return None
+
+
+def _progress(conn, root: dict) -> str:
+    """How much of an added folder is indexed; how many pictures it holds is only known once it has been scanned."""
+    if root["last_scanned_at"] is None:
+        return "not scanned yet"
+    stats = root_stats(conn, root["root_id"])
+    return f"{stats['images']:,}/{stats['total']:,} indexed"
+
+
 def has_folders() -> bool:
     """True when at least one folder has been added; True if that cannot be found out (the menu must always appear, complete)."""
     try:
@@ -140,10 +161,12 @@ def choices(failed: int = 0, folders: bool = True, indexed: bool = True) -> list
     return [questionary.Choice(title, value=command) for title, command in entries]
 
 
-def folder_choices(folders: bool = True) -> list:
-    """The folders menu: add a folder, delete one (only once a folder has been added) and go back."""
-    entries = [ADD_FOLDER, *([DELETE_FOLDER] if folders else []), ("Back", BACK)]
-    return [questionary.Choice(title, value=command) for title, command in entries]
+def folder_choices(added: list[str] | None) -> list:
+    """The folders menu: the folders that were added (only shown: the arrow keys skip them), then add a folder, delete one (only once a
+    folder has been added) and go back. ``added`` is what ``added_folders`` returned: with None, nothing is listed but deleting is offered."""
+    entries = [ADD_FOLDER, *([DELETE_FOLDER] if added != [] else []), ("Back", BACK)]
+    listed = [questionary.Separator(line) for line in ("Added folders:", *(f"  {folder}" for folder in added), " ")] if added else []
+    return listed + [questionary.Choice(title, value=command) for title, command in entries]
 
 
 def ask(question: str, entries: list):
@@ -170,7 +193,7 @@ def main() -> None:
             if choice != MANAGE_FOLDERS[1]:
                 break
             questionary.print("")  # keeps the folders menu from touching the main-menu answer line left on the screen
-            choice = ask("Manage folders", folder_choices(has_folders()))
+            choice = ask("Manage folders", folder_choices(added_folders()))
             if choice != BACK:
                 break
             questionary.print("")  # and this keeps the main menu from touching the "Manage folders Back" line

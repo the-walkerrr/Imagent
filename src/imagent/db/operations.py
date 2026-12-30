@@ -109,7 +109,7 @@ def get_or_add_root(conn: sqlite3.Connection, path: str) -> int:
 def list_roots(conn: sqlite3.Connection) -> list[dict]:
     """Return every scanned folder, the most recently scanned first."""
     rows = conn.execute(
-        "SELECT root_id, path FROM scan_roots ORDER BY COALESCE(last_scanned_at, added_at) DESC"
+        "SELECT root_id, path, last_scanned_at FROM scan_roots ORDER BY COALESCE(last_scanned_at, added_at) DESC"
     ).fetchall()
     return [dict(row) for row in rows]
 
@@ -428,12 +428,16 @@ def delete_images(conn: sqlite3.Connection, file_ids: list[int]) -> int:
 
 def root_stats(conn: sqlite3.Connection, root_id: int) -> dict:
     """What the index holds for one scanned folder: ``images`` indexed, their ``bytes`` on disk, the ``analysis_ms`` spent
-    analysing them, and the files ``queued`` to be indexed."""
+    analysing them, the files ``queued`` to be indexed, and the ``total`` pictures known in it: indexed, waiting or failed (a changed
+    picture that waits to be indexed again is both indexed and queued, and counts once)."""
     row = conn.execute(
         "SELECT COUNT(*) AS images, COALESCE(SUM(file_size), 0) AS bytes, COALESCE(SUM(processing_time_ms), 0) AS analysis_ms "
         "FROM image_data WHERE root_id = ?", (root_id,)).fetchone()
     queued = conn.execute("SELECT COUNT(*) FROM backlog WHERE root_id = ?", (root_id,)).fetchone()[0]
-    return {**dict(row), "queued": queued}
+    not_indexed = conn.execute(
+        "SELECT COUNT(*) FROM backlog b WHERE b.root_id = ? AND NOT EXISTS (SELECT 1 FROM image_data i WHERE i.file_path = b.file_path)",
+        (root_id,)).fetchone()[0]
+    return {**dict(row), "queued": queued, "total": row["images"] + not_indexed}
 
 
 def count_keepable_analyses(conn: sqlite3.Connection, root_ids: list[int]) -> int:

@@ -1205,7 +1205,7 @@ def scannable(saved: list[str]) -> list[Path]:
 
 
 def scan_and_report(root: Path, ask: bool = True) -> dict[str, int]:
-    """Scan ``root``, print what changed and return the counts (see ``scan``). When most of its images are gone the user is asked whether to
+    """Scan ``root``, print how many images it holds and what changed, and return the counts (see ``scan``). When most of its images are gone the user is asked whether to
     remove them from the index; with ``ask`` False they are kept, as when the answer is no."""
     try:
         counts = scan(root)
@@ -1223,18 +1223,21 @@ def scan_and_report(root: Path, ask: bool = True) -> dict[str, int]:
                     ("unreadable", counts["unreadable"] + counts["bad_names"]))
     skipped = sum(number for _, number in skip_reasons)
     why = ", ".join(f"{number} {reason}" for reason, number in skip_reasons if number)
+    already_indexed = counts["up_to_date"] + counts["moved"] + counts["details_updated"] + counts["renamed"]
+    to_index = counts["queued_new"] + counts["queued_modified"]
+    in_folder = already_indexed + to_index + counts["failed"] + skipped  # not the removed images: they are not there any more
+    total = f"({in_folder:,} image{'' if in_folder == 1 else 's'})"
     states = (  # what the scan found, every state always shown: the files that are fine first, then what changed, then the problems
-        ("Already indexed", counts["up_to_date"] + counts["moved"] + counts["details_updated"] + counts["renamed"]),
-        ("To index", counts["queued_new"] + counts["queued_modified"]),
+        ("Already indexed", already_indexed),
+        ("To index", to_index),
         ("Failed", counts["failed"]),
-        ("Moved elsewhere", counts["moved_out"]),
-        ("Deleted files", counts["deleted"]),
+        ("Removed", counts["moved_out"] + counts["deleted"]),  # one row: a picture moved to a folder that was not added looks deleted
         ("Skipped", f"{skipped} ({why})" if why else skipped),
     )  # images kept after a declined mass deletion have no row: the note below explains them
     bold = sys.stdout.isatty() and os.environ.get("TERM") != "dumb" and "NO_COLOR" not in os.environ  # as in Progress
     if bold:
         os.system("")  # makes the Windows console understand ANSI escape codes
-    print(f"\n\033[1m{root}\033[0m" if bold else f"\n{root}")
+    print(f"\n\033[1m{root}\033[0m {total}" if bold else f"\n{root} {total}")
     for label, value in states:
         print(f"  {label:<15} : {value}")
     if not counts["delete_blocked"] and not any(value for _, value in states):
